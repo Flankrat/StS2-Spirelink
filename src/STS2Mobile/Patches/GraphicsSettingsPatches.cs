@@ -8,8 +8,9 @@ using STS2Mobile.Graphics;
 
 namespace STS2Mobile.Patches;
 
-// Phone performance settings inside the game's own Settings > Graphics panel:
-// - render resolution (RenderScale), adjusted live with a slider;
+// Phone settings inside the game's own Settings > Graphics panel:
+// - render resolution (RenderScale) and effects amount (PhoneControls), live sliders;
+// - right-click and reaction buttons (PhoneControls);
 // - performance overlay and frame-time log (PerformanceMonitor);
 // - FPS limit: the game's own list gets 40 and 45, the phone-friendly values between 30 and 60,
 //   and every change also picks a matching screen refresh rate (RefreshRateController in Java).
@@ -42,6 +43,7 @@ internal static class GraphicsSettingsPatches
             var root = gameNode?.GetTree()?.Root;
             RenderScale.Attach(root);
             PerformanceMonitor.Attach(root);
+            PhoneControls.Attach(root);
         }
         catch (Exception e)
         {
@@ -134,30 +136,44 @@ internal static class GraphicsSettingsPatches
         var rows = new VBoxContainer { Name = RowsName };
         rows.AddThemeConstantOverride("separation", 12);
 
-        // Render resolution: slider with the value on the right; applied after the finger rests.
+        AddSlider(rows, "Render resolution", RenderScale.Percent, RenderScale.MinPercent, RenderScale.MaxPercent, 5,
+            "Lower is faster and cooler, but softer. 100% is the original image.",
+            RenderScale.SetPercent);
+
+        AddSlider(rows, "Effects", PhoneControls.EffectsPercent, 0, 100, 25,
+            "How many particles effects spawn. Lower helps busy fights; 100% is the original.",
+            PhoneControls.SetEffectsPercent);
+
+        rows.AddChild(Toggle("Right-click button", PhoneControls.RightClickButton, PhoneControls.SetRightClickButton));
+        rows.AddChild(Toggle("Reaction button (multiplayer)", PhoneControls.ReactionButton, PhoneControls.SetReactionButton));
+        rows.AddChild(Toggle("Performance overlay", PerformanceMonitor.OverlayEnabled, PerformanceMonitor.SetOverlay));
+        rows.AddChild(Toggle("Log frame times", PerformanceMonitor.FrameLogEnabled, PerformanceMonitor.SetFrameLog));
+        return rows;
+    }
+
+    // Title with the value on the right, a slider, a hint; `apply` runs once the slider has been
+    // still for 0.3 s.
+    private static void AddSlider(VBoxContainer rows, string text, int current, int min, int max, int step, string help, Action<int> apply)
+    {
         var header = new HBoxContainer();
-        var title = new Label { Text = "Render resolution", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var title = new Label { Text = text, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         title.AddThemeFontSizeOverride("font_size", 28);
-        var value = new Label { Text = RenderScale.Percent + "%" };
+        var value = new Label { Text = current + "%" };
         value.AddThemeFontSizeOverride("font_size", 28);
         header.AddChild(title);
         header.AddChild(value);
         rows.AddChild(header);
         var slider = new HSlider
         {
-            MinValue = RenderScale.MinPercent,
-            MaxValue = RenderScale.MaxPercent,
-            Step = 5,
-            Value = RenderScale.Percent,
+            MinValue = min,
+            MaxValue = max,
+            Step = step,
+            Value = current,
             CustomMinimumSize = new Vector2(0, 48),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
         rows.AddChild(slider);
-        var hint = new Label
-        {
-            Text = "Lower is faster and cooler, but softer. 100% is the original image.",
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-        };
+        var hint = new Label { Text = help, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         hint.AddThemeFontSizeOverride("font_size", 20);
         rows.AddChild(hint);
         var revision = 0;
@@ -165,17 +181,12 @@ internal static class GraphicsSettingsPatches
         {
             value.Text = (int)selected + "%";
             var mine = ++revision;
-            // Resizing every slider step would flicker; wait until it has been still for 0.3 s.
             slider.GetTree().CreateTimer(0.3).Timeout += () =>
             {
                 if (mine == revision && GodotObject.IsInstanceValid(slider))
-                    RenderScale.SetPercent((int)slider.Value);
+                    apply((int)slider.Value);
             };
         };
-
-        rows.AddChild(Toggle("Performance overlay", PerformanceMonitor.OverlayEnabled, PerformanceMonitor.SetOverlay));
-        rows.AddChild(Toggle("Log frame times", PerformanceMonitor.FrameLogEnabled, PerformanceMonitor.SetFrameLog));
-        return rows;
     }
 
     private static CheckButton Toggle(string text, bool on, Action<bool> changed)

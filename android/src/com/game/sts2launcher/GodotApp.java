@@ -1023,8 +1023,12 @@ public class GodotApp extends GodotActivity {
 			rendererPlan.appendCommandLine(commands);
 			recordRendererAttempt(rendererPlan, safeLaunch);
 			Log.i(TAG, "Android renderer policy: " + rendererPlan.description());
-			commands.add("--verbose");
-			Log.i(TAG, "Enabled verbose Godot logging for downloaded game");
+			// Verbose engine logging costs time on every frame that logs (every resource load,
+			// every shader). Only Safe Start, the troubleshooting launch, keeps it.
+			if (safeLaunch) {
+				commands.add("--verbose");
+				Log.i(TAG, "Enabled verbose Godot logging for Safe Start");
+			}
 			if (isX86Runtime()) {
 				commands.add("--audio-driver");
 				commands.add("Dummy");

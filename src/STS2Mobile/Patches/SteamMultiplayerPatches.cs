@@ -37,6 +37,8 @@ internal static class SteamMultiplayerPatches
 
     private static void HandshakeFailedPostfix(NetClientGameService __instance, NetErrorInfo info)
     {
+        // Steam or LAN: a different branch on the host gets a one-tap switch.
+        BranchSwitchOffer.ShowFor(info);
         if (__instance.NetClient is not SteamNetClient)
             return;
         MultiplayerReport.Note(HandshakeDiagnostics.Details(info));

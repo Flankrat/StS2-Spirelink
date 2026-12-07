@@ -8,6 +8,8 @@ import android.os.Build;
 
 public final class FMOD {
 	private static boolean initialized;
+	// The application context (set in init), which lives as long as the process: no leak.
+	@android.annotation.SuppressLint("StaticFieldLeak")
 	private static Context context;
 
 	static {

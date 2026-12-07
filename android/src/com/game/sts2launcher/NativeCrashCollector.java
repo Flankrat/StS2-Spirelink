@@ -26,7 +26,11 @@ import java.util.List;
  * on Android 12+ it keeps the tombstone (signal, crashing thread's stack, recent log lines). The
  * app version is stored in the process state summary at start, because ApplicationExitInfo itself
  * does not say which version crashed; a crash from another version is not offered.
+ *
+ * Every entry point checks the Android version first (recordVersionForThisProcess: 11,
+ * collectInBackground: 12), so the helpers below only ever run where the APIs exist.
  */
+@android.annotation.TargetApi(Build.VERSION_CODES.R)
 final class NativeCrashCollector {
 	private static final String TAG = "STS2Mobile";
 	private static final String PREFS = "sts2mobile";
@@ -74,6 +78,8 @@ final class NativeCrashCollector {
 		thread.start();
 	}
 
+	// Only reached from collectInBackground, which returns early below Android 12.
+	@android.annotation.TargetApi(Build.VERSION_CODES.S)
 	private static void collect(Context context) throws Exception {
 		ActivityManager am = (ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
 		if (am == null) {

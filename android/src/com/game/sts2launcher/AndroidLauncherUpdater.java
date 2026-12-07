@@ -152,8 +152,19 @@ final class AndroidLauncherUpdater {
         if (!signers(signatures(current)).equals(signers(signatures(target))))
             throw new IOException("This APK's signing certificate does not match your installed app. Do not uninstall or clear app data to update.");
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(apk)) {
-            boolean compatible = zip.stream().anyMatch(entry -> Arrays.stream(Build.SUPPORTED_ABIS)
-                .anyMatch(abi -> entry.getName().startsWith("lib/" + abi + "/") && entry.getName().endsWith(".so")));
+            // entries() rather than stream(): ZipFile.stream() needs Android 8 (API 26) and would
+            // crash the update check on Android 7 (minSdk is 24).
+            boolean compatible = false;
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (!compatible && entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                for (String abi : Build.SUPPORTED_ABIS) {
+                    if (name.startsWith("lib/" + abi + "/") && name.endsWith(".so")) {
+                        compatible = true;
+                        break;
+                    }
+                }
+            }
             if (!compatible) throw new IOException("This APK does not support your device's architecture.");
         }
         return versionCode(target);

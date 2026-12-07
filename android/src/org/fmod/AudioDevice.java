@@ -6,6 +6,8 @@ import android.media.AudioManager;
 import android.os.Build;
 
 public final class AudioDevice {
+	// Always the application context (GodotApp.initializeFmodAndroid): no leak.
+	@android.annotation.SuppressLint("StaticFieldLeak")
 	private static Context context;
 
 	private AudioDevice() {

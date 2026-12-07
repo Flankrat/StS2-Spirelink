@@ -452,6 +452,8 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
+	// Only called after the Android 11 check in the exit-info capture above.
+	@android.annotation.TargetApi(Build.VERSION_CODES.R)
 	private String readProcessExitTrace(ApplicationExitInfo exit) {
 		try (InputStream trace = exit.getTraceInputStream()) {
 			if (trace == null) {
@@ -2004,6 +2006,9 @@ public class GodotApp extends GodotActivity {
 		super.onBackPressed();
 	}
 
+	// Lint flags androidx's ComponentActivity.dispatchKeyEvent as restricted, but overriding the
+	// framework's Activity.dispatchKeyEvent and calling super is the normal, public pattern.
+	@android.annotation.SuppressLint("RestrictedApi")
 	@Override
 	public boolean dispatchKeyEvent(KeyEvent event) {
 		if (event.getKeyCode() == KeyEvent.KEYCODE_BACK

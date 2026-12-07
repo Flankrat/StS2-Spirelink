@@ -5,7 +5,8 @@ using STS2Mobile.Launcher.Components;
 namespace STS2Mobile.Launcher;
 internal sealed partial class LauncherView
 {
-    private static ColorRect BuildConfirmationDialog(string message, LauncherLayoutProfile profile, Action onConfirmed, Action onCancelled = null, string confirmText = null, string cancelText = null)
+    // withCancel false: a message with only the OK button (nothing to choose).
+    private static ColorRect BuildConfirmationDialog(string message, LauncherLayoutProfile profile, Action onConfirmed, Action onCancelled = null, string confirmText = null, string cancelText = null, bool withCancel = true)
     {
         var scale = profile.Scale;
         var dialog = new ColorRect
@@ -19,7 +20,7 @@ internal sealed partial class LauncherView
         var vbox = BuildDialogContentBox(scale);
         dialogBox.AddChild(vbox);
         vbox.AddChild(BuildDialogMessageArea(message, profile));
-        vbox.AddChild(BuildDialogButtons(dialog, profile, onConfirmed, onCancelled, confirmText, cancelText));
+        vbox.AddChild(BuildDialogButtons(dialog, profile, onConfirmed, onCancelled, confirmText, cancelText, withCancel));
         center.AddChild(dialogBox);
         dialog.AddChild(center);
         return dialog;
@@ -154,7 +155,7 @@ internal sealed partial class LauncherView
         return button;
     }
 
-    private static BoxContainer BuildDialogButtons(ColorRect dialog, LauncherLayoutProfile profile, Action onConfirmed, Action onCancelled, string confirmText, string cancelText)
+    private static BoxContainer BuildDialogButtons(ColorRect dialog, LauncherLayoutProfile profile, Action onConfirmed, Action onCancelled, string confirmText, string cancelText, bool withCancel = true)
     {
         var scale = profile.Scale;
         BoxContainer buttonRow = profile.Compact ? new VBoxContainer() : new HBoxContainer();
@@ -172,11 +173,16 @@ internal sealed partial class LauncherView
             callback?.Invoke();
         }
 
-        var cancel = BuildDialogButton(DialogButtonText(cancelText, "Cancel"), scale, () => Dismiss(onCancelled), LauncherButtonStyles.ApplySupportAction);
+        var cancel = withCancel
+            ? BuildDialogButton(DialogButtonText(cancelText, "Cancel"), scale, () => Dismiss(onCancelled), LauncherButtonStyles.ApplySupportAction)
+            : null;
         var ok = BuildDialogButton(DialogButtonText(confirmText, "OK"), scale, () => Dismiss(onConfirmed), LauncherButtonStyles.ApplyPrimaryAction);
-        ApplyDialogButtonLayout(cancel, profile);
+        if (cancel != null)
+        {
+            ApplyDialogButtonLayout(cancel, profile);
+            buttonRow.AddChild(cancel);
+        }
         ApplyDialogButtonLayout(ok, profile);
-        buttonRow.AddChild(cancel);
         buttonRow.AddChild(ok);
         dialog.GuiInput += ev =>
         {
@@ -184,7 +190,7 @@ internal sealed partial class LauncherView
                 return;
             if (ok.GetGlobalRect().HasPoint(position))
                 Dismiss(onConfirmed);
-            else if (cancel.GetGlobalRect().HasPoint(position))
+            else if (cancel != null && cancel.GetGlobalRect().HasPoint(position))
                 Dismiss(onCancelled);
         };
         return buttonRow;

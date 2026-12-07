@@ -27,6 +27,12 @@ internal sealed partial class LauncherView
         _parent.AddChild(BuildChoiceDialog(message, choices, CurrentConfirmationProfile(), onChosen));
     }
 
+    // Information only: one OK button.
+    internal void ShowMessage(string message)
+    {
+        _parent.AddChild(BuildConfirmationDialog(message, CurrentConfirmationProfile(), null, withCancel: false));
+    }
+
     internal void ShowConfirmation(string message, Action onConfirmed)
     {
         _parent.AddChild(BuildConfirmationDialog(message, CurrentConfirmationProfile(), onConfirmed));

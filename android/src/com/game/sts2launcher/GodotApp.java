@@ -1244,9 +1244,11 @@ public class GodotApp extends GodotActivity {
 
 	@Override
 	protected void onResume() {
+		// Set before super.onResume(): that queues the engine's focus-in, which makes the launcher
+		// read this state (LauncherOperationLifecycleMonitor), and it must already say resumed.
+		handoffActivityLifecycle = "resumed";
 		super.onResume();
 		if (launcherUpdater != null) launcherUpdater.resume();
-		handoffActivityLifecycle = "resumed";
 		if (launcherImeController != null) {
 			launcherImeController.onResume();
 		}

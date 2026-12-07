@@ -17,9 +17,8 @@ internal sealed partial class LauncherController
         var snapshots = SaveSyncService.ListSnapshots();
         if (snapshots.Count == 0)
         {
-            _view.ShowConfirmation(
-                "No backups yet. A backup is taken automatically before saves from Steam replace the ones on this device.",
-                () => { });
+            _view.ShowMessage(
+                "No backups yet. A backup is taken automatically before saves from Steam replace the ones on this device.");
             return;
         }
         var labels = snapshots.Select(BackupLabel).ToList();

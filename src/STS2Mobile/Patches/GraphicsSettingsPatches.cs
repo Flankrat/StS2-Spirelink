@@ -23,6 +23,11 @@ internal static class GraphicsSettingsPatches
     // The font of the game's own settings labels, so our rows look like the rest of the menu
     // (null: Godot's default font).
     private static Font _gameFont;
+    private static Color _gameTextColor = new(1, 1, 1);
+    // The game's tickbox picture (an NTickbox's TickboxVisuals node, with Ticked/NotTicked
+    // children), copied onto our toggle rows so they look like the game's own (null: Godot's
+    // default switch).
+    private static Control _tickboxVisuals;
 
     internal static void Apply(Harmony harmony)
     {
@@ -122,6 +127,9 @@ internal static class GraphicsSettingsPatches
             if (content == null || content.GetNodeOrNull(RowsName) != null)
                 return;
             _gameFont = GameLabelFont(content);
+            _tickboxVisuals = content.FindChild("TickboxVisuals", true, false) as Control;
+            if (_tickboxVisuals == null)
+                PatchHelper.Log("[Graphics] Game tickbox not found; using default switches");
             var rows = BuildRows();
             content.AddChild(rows);
             var reset = content.GetNodeOrNull("ResetGraphics");
@@ -142,7 +150,10 @@ internal static class GraphicsSettingsPatches
         foreach (var node in content.FindChildren("*", "Label", true, false))
         {
             if (node is Label label)
+            {
+                _gameTextColor = label.GetThemeColor("font_color");
                 return label.GetThemeFont("font");
+            }
         }
         return null;
     }
@@ -228,11 +239,68 @@ internal static class GraphicsSettingsPatches
         };
     }
 
-    private static CheckButton Toggle(string text, bool on, Action<bool> changed)
+    // A whole-row button with the text on the left and a copy of the game's tickbox on the right,
+    // like the game's own rows (e.g. "Window Resizing"). The copy is only the picture: this row
+    // switches its Ticked/NotTicked children itself, so none of the game's tickbox code runs.
+    private static Control Toggle(string text, bool on, Action<bool> changed)
     {
-        var toggle = new CheckButton { Text = text, ButtonPressed = on, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        Style(toggle, 28);
-        toggle.Toggled += changed.Invoke;
-        return toggle;
+        if (_tickboxVisuals == null || !GodotObject.IsInstanceValid(_tickboxVisuals))
+        {
+            var fallback = new CheckButton { Text = text, ButtonPressed = on, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            Style(fallback, 28);
+            fallback.Toggled += changed.Invoke;
+            return fallback;
+        }
+
+        var visuals = (Control)_tickboxVisuals.Duplicate();
+        IgnoreMouse(visuals);
+        var size = _tickboxVisuals.Size;
+        var row = new Button
+        {
+            Text = text,
+            Flat = true,
+            ToggleMode = true,
+            ButtonPressed = on,
+            Alignment = HorizontalAlignment.Left,
+            FocusMode = Control.FocusModeEnum.None,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, Math.Max(64, size.Y + 8)),
+        };
+        Style(row, 28);
+        // Same text colour in every button state (a flat button would otherwise tint it).
+        foreach (var state in new[] { "font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color", "font_focus_color" })
+            row.AddThemeColorOverride(state, _gameTextColor);
+        // Right edge, vertically centred, at the game's size.
+        visuals.SetAnchorsPreset(Control.LayoutPreset.CenterRight);
+        visuals.GrowHorizontal = Control.GrowDirection.Begin;
+        visuals.GrowVertical = Control.GrowDirection.Both;
+        visuals.Size = size;
+        visuals.Position = Vector2.Zero;
+        row.AddChild(visuals);
+        visuals.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.KeepSize);
+        ShowTicked(visuals, on);
+        row.Toggled += pressed =>
+        {
+            ShowTicked(visuals, pressed);
+            changed(pressed);
+        };
+        return row;
+    }
+
+    private static void ShowTicked(Control visuals, bool on)
+    {
+        if (visuals.GetNodeOrNull("Ticked") is CanvasItem ticked)
+            ticked.Visible = on;
+        if (visuals.GetNodeOrNull("NotTicked") is CanvasItem notTicked)
+            notTicked.Visible = !on;
+    }
+
+    // The copied picture must not take the row's taps.
+    private static void IgnoreMouse(Node node)
+    {
+        if (node is Control control)
+            control.MouseFilter = Control.MouseFilterEnum.Ignore;
+        foreach (var child in node.GetChildren())
+            IgnoreMouse(child);
     }
 }

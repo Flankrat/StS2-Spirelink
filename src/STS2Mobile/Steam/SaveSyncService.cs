@@ -1654,16 +1654,21 @@ internal sealed class SaveSyncService
     private IReadOnlyList<string> DiscoverLocalSavePaths()
     {
         var paths = new HashSet<string>(StringComparer.Ordinal);
-        DiscoverDirectory(string.Empty, 0, paths);
+        var folders = 0;
+        DiscoverDirectory(string.Empty, 0, paths, ref folders);
+        // One summary line instead of two per folder.
+        PatchHelper.Log($"[Save] Local save scan: {paths.Count} save files in {folders} folders");
         return paths.OrderBy(path => path, StringComparer.Ordinal).ToArray();
     }
 
     private void DiscoverDirectory(
         string directory,
         int depth,
-        HashSet<string> paths
+        HashSet<string> paths,
+        ref int folders
     )
     {
+        folders++;
         foreach (var file in _localStore.GetFilesInDirectory(directory))
         {
             var path = CombinePath(directory, file);
@@ -1684,7 +1689,7 @@ internal sealed class SaveSyncService
                 continue;
             if (depth == MaxDirectoryDepth)
                 continue;
-            DiscoverDirectory(childPath, depth + 1, paths);
+            DiscoverDirectory(childPath, depth + 1, paths, ref folders);
         }
     }
 
@@ -1718,12 +1723,19 @@ internal sealed class SaveSyncService
         var topLevel = SteamCloudTransport.CanonicalizePath(path)
             .Split('/', 2)[0]
             .ToLowerInvariant();
+        // Launcher, engine and game-file folders: never saves, and walking them (3 GB of game files
+        // in game_versions, the shader cache) made every scan slow and filled the log.
         return topLevel is ".godot"
             or ".sts2-launcher"
             or "cache"
+            or "crash-reports"
             or "game"
+            or "game_versions"
             or "mods"
+            or "runtime_packs"
+            or "shader_cache"
             or "tmp"
+            or "vulkan"
             or "workshop_mods";
     }
 

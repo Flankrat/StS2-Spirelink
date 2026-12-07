@@ -190,6 +190,7 @@ internal static partial class Program
             ("steam id input is recognised", SteamIdInputIsRecognised),
             ("relay settings parse", RelaySettingsParse),
             ("graphics performance maths", GraphicsPerformanceMath),
+            ("no Godot callback overrides (they never run)", NoGodotCallbackOverrides),
             ("session failures only affect sync when relevant", SessionFailuresOnlyAffectSyncWhenRelevant),
             ("save snapshots keep restorable backups", SaveSnapshotsKeepRestorableBackups),
             ("managed crypto matches dotnet", ManagedCryptoMatchesDotNet),

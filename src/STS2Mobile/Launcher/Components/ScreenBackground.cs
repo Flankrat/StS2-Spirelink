@@ -8,9 +8,12 @@ internal sealed partial class ScreenBackground : Control
     {
         SetAnchorsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
+        // The Draw signal, not a _Draw override: this assembly has no Godot source generators, so
+        // Godot never calls overrides on its classes and the background was never drawn.
+        Draw += OnDraw;
     }
 
-    public override void _Draw()
+    private void OnDraw()
     {
         var size = GetRect().Size;
         DrawRect(new Rect2(Vector2.Zero, size), LauncherComponentTheme.ScreenBackground);

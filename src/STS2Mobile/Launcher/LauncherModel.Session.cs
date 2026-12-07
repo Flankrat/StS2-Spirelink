@@ -45,7 +45,7 @@ internal partial class LauncherModel
             : AccountName;
 
     internal string FailureStatus()
-        => $"Error: {FailReason}";
+        => $"Error: {_lastFailureReason ?? FailReason}";
 
     internal bool IsConnectionPending()
         => !ConnectionResolved;
@@ -105,8 +105,14 @@ internal partial class LauncherModel
     {
         _sessionState = state;
         _failReason = failReason;
+        // The state event reaches the UI later (main thread); by then a retry may have cleared
+        // _failReason. The failure's own text is kept here until the next failure replaces it.
+        if (state == SessionState.Failed)
+            _lastFailureReason = failReason;
         RaiseSessionStateChanged(state);
     }
+
+    private volatile string _lastFailureReason;
 
     private void RaiseSessionStateChanged(SessionState state)
         => Raise(SessionStateChanged, state, nameof(SessionStateChanged));

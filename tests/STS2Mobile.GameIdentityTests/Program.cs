@@ -193,6 +193,7 @@ internal static partial class Program
             ("report redaction covers tokens and storage paths", ReportRedactionCoversTokensAndStorage),
             ("relay settings ToString hides passwords", RelaySettingsToStringHidesPasswords),
             ("download pause reports only real pauses", DownloadPauseReportsOnlyRealPauses),
+            ("runtime pack artifact names are exact", RuntimePackArtifactNamesAreExact),
             ("graphics performance maths", GraphicsPerformanceMath),
             ("no Godot callback overrides (they never run)", NoGodotCallbackOverrides),
             ("session failures only affect sync when relevant", SessionFailuresOnlyAffectSyncWhenRelevant),

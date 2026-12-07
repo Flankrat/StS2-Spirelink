@@ -61,6 +61,8 @@ final class NativeCrashCollector {
 		}
 	}
 
+	private static final Object COLLECT_LOCK = new Object();
+
 	/** Looks for native crashes since the last check; runs on a background thread. */
 	static void collectInBackground(Context context) {
 		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -68,10 +70,14 @@ final class NativeCrashCollector {
 		}
 		Context app = context.getApplicationContext();
 		Thread thread = new Thread(() -> {
-			try {
-				collect(app);
-			} catch (Throwable e) {
-				Log.w(TAG, "Native crash collection failed", e);
+			// One collection at a time: two at once read the same "last seen" time and wrote
+			// every new crash twice.
+			synchronized (COLLECT_LOCK) {
+				try {
+					collect(app);
+				} catch (Throwable e) {
+					Log.w(TAG, "Native crash collection failed", e);
+				}
 			}
 		}, "SpirelinkNativeCrashes");
 		thread.setDaemon(true);
@@ -156,7 +162,9 @@ final class NativeCrashCollector {
 					frame.put("function", f.functionName);
 					frame.put("functionOffset", f.functionOffset);
 					// Only the library's file name: the full path holds the app's install folder.
-					frame.put("file", new File(f.fileName).getName());
+					// Frames without one (anonymous memory) are common; a null here used to throw
+					// and lose the whole report.
+					frame.put("file", f.fileName == null ? "" : new File(f.fileName).getName());
 					frame.put("buildId", f.buildId);
 					frames.put(frame);
 				}

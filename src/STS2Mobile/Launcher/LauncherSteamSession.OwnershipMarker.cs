@@ -20,7 +20,8 @@ internal sealed partial class LauncherSteamSession
             if (!_credentialStore.HasAccount() || !File.Exists(OwnershipMarkerPath))
                 return false;
 
-            var marker = AndroidEncryptedJsonFile.Load<OwnershipMarker>(OwnershipMarkerPath);
+            // Any failure (corrupt or temporarily unreadable) just means "verify ownership again".
+            var marker = AndroidEncryptedJsonFile.Load<OwnershipMarker>(OwnershipMarkerPath, out _);
             return marker != null && _credentialStore.IsAccount(marker.Account);
         }
         catch

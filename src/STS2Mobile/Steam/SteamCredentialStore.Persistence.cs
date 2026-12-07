@@ -12,12 +12,20 @@ internal sealed partial class SteamCredentialStore
         if (!File.Exists(_credentialsPath))
             return null;
 
-        var credentials = AndroidEncryptedJsonFile.Load<SteamCredentials>(_credentialsPath);
+        var credentials = AndroidEncryptedJsonFile.Load<SteamCredentials>(_credentialsPath, out var result);
         if (credentials != null)
             return credentials;
 
-        PatchHelper.Log(DecryptionFailedLogMessage);
-        DeleteCredentialsFile();
+        if (result == AndroidEncryptedJsonFile.LoadResult.Corrupt)
+        {
+            PatchHelper.Log(DecryptionFailedLogMessage);
+            DeleteCredentialsFile();
+        }
+        else
+        {
+            // Temporary (bridge or keystore not ready): keep the saved login for the next try.
+            PatchHelper.Log("[Credentials] Saved login could not be read right now; keeping it");
+        }
         return null;
     }
 

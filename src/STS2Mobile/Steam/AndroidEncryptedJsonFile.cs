@@ -9,15 +9,54 @@ internal static class AndroidEncryptedJsonFile
     private const string DecryptStringBridgeMethod = "decryptString";
     private const string EncryptStringBridgeMethod = "encryptString";
 
-    internal static T Load<T>(string path)
+    // Returned by GodotApp.decryptString when the data can never be decrypted.
+    private const string DecryptCorruptMarker = "spirelink:decrypt-corrupt";
+
+    // Corrupt: the file can never be read (bad bytes, wrong or invalidated key, broken JSON), so
+    // deleting it is right. Unavailable: it couldn't be read this time (the Java bridge or the
+    // keystore not ready yet); the file must be kept, or a slow start would sign the player out.
+    internal enum LoadResult { Missing, Loaded, Unavailable, Corrupt }
+
+    internal static T Load<T>(string path, out LoadResult result)
         where T : class
     {
         if (!File.Exists(path))
+        {
+            result = LoadResult.Missing;
             return null;
+        }
 
-        var encrypted = File.ReadAllText(path);
-        var json = Decrypt(encrypted);
-        return json == null ? null : JsonSerializer.Deserialize<T>(json);
+        string json;
+        try
+        {
+            json = Decrypt(File.ReadAllText(path));
+        }
+        catch (IOException)
+        {
+            result = LoadResult.Unavailable;
+            return null;
+        }
+        if (json == null)
+        {
+            result = LoadResult.Unavailable;
+            return null;
+        }
+        if (json == DecryptCorruptMarker)
+        {
+            result = LoadResult.Corrupt;
+            return null;
+        }
+        try
+        {
+            var value = JsonSerializer.Deserialize<T>(json);
+            result = value == null ? LoadResult.Corrupt : LoadResult.Loaded;
+            return value;
+        }
+        catch (JsonException)
+        {
+            result = LoadResult.Corrupt;
+            return null;
+        }
     }
 
     internal static bool Save<T>(string path, T value)

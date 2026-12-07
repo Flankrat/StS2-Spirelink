@@ -27,13 +27,13 @@ internal sealed partial class LauncherLaunchCoordinator
             });
             readiness = await LauncherPreparationLifetime.RunAsync(preparation, stage.WaitAsync,
                 () => ShowPreparationDraining(interactionLock), ObservePreparationFailure);
-            if (!IsCurrentAttempt(attempt)) return null;
+            if (!IsCurrentAttempt(attempt)) { ReleaseIfStillActive(attempt); return null; }
             if (SteamGameBranch.Normalize(LauncherPreferences.ReadGameBranch()) != attempt.Branch)
                 throw new InvalidOperationException("The selected game version changed while preparing launch. Press Play again.");
         }
         catch (Exception ex)
         {
-            if (!IsCurrentAttempt(attempt)) return null;
+            if (!IsCurrentAttempt(attempt)) { ReleaseIfStillActive(attempt); return null; }
             attempt.StopReadinessTiming();
             attempt.StopAttemptTiming();
             var problem = LaunchExceptionProblem("selected-version readiness check failed", ex);
@@ -81,6 +81,19 @@ internal sealed partial class LauncherLaunchCoordinator
         => ReferenceEquals(_activeLaunchAttempt, attempt)
             && LauncherHandoffStateOwner.Shared.Capture().AttemptId == attempt.AttemptId
             && LauncherHandoffStateOwner.Shared.Capture().State == LauncherHandoffState.HandoffPending;
+
+    // For the "no longer current" exits. A newer attempt owns the in-progress flag and must keep
+    // it; but if this attempt is still the active one (its handoff was cancelled or failed
+    // elsewhere), nothing else will clear the flag, and every later Play tap would be refused
+    // as "already running".
+    private void ReleaseIfStillActive(LaunchAttemptContext attempt)
+    {
+        if (ReferenceEquals(_activeLaunchAttempt, attempt))
+        {
+            LauncherLaunchMarkers.RecordPhase("launch attempt abandoned", $"attempt={attempt.AttemptId}");
+            SetLaunchInProgress(false);
+        }
+    }
 
     private LauncherLaunchReadiness EvaluateSelectedLaunchReadiness(
         string branch,

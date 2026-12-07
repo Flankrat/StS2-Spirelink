@@ -250,11 +250,11 @@ internal static class SelectedBranchRecovery
             }
         }
 
+        // Exact artifact names only (RuntimePackPromoter.IsOwnedArtifactName): a prefix match
+        // would also delete another branch's pack whose folder name starts the same way.
         private static bool IsOwnedRuntimePackArtifact(string name, string finalName)
             => string.Equals(name, finalName, StringComparison.Ordinal)
-                || name.StartsWith(finalName + ".staging.", StringComparison.Ordinal)
-                || name.StartsWith(finalName + ".backup.", StringComparison.Ordinal)
-                || name.StartsWith(finalName + ".rejected.", StringComparison.Ordinal)
+                || RuntimePackPromoter.IsOwnedArtifactName(name, finalName)
                 || string.Equals(
                     name,
                     finalName + ".promotion.lock",

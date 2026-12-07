@@ -58,11 +58,11 @@ internal sealed partial class LauncherLaunchCoordinator
             });
             modReadiness = await LauncherPreparationLifetime.RunAsync(preparation, stage.WaitAsync,
                 () => ShowPreparationDraining(interactionLock), ObservePreparationFailure);
-            if (!IsCurrentAttempt(attempt)) return null;
+            if (!IsCurrentAttempt(attempt)) { ReleaseIfStillActive(attempt); return null; }
         }
         catch (Exception ex)
         {
-            if (!IsCurrentAttempt(attempt)) return null;
+            if (!IsCurrentAttempt(attempt)) { ReleaseIfStillActive(attempt); return null; }
             attempt.StopModReadinessTiming();
             attempt.StopAttemptTiming();
             var problem = LaunchExceptionProblem("mod readiness check failed", ex);

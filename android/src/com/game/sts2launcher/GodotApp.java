@@ -1131,7 +1131,15 @@ public class GodotApp extends GodotActivity {
     private static AndroidLaunchRestartStore launchRestartStore;
     private String bootRestartRequest = "";
 
-    private synchronized AndroidLaunchRestartStore restartStore() {
+    // The store is static, so the lock is the class: an instance lock would let two activity
+    // instances (overlapping during a restart) each create one.
+    private AndroidLaunchRestartStore restartStore() {
+        synchronized (GodotApp.class) {
+            return restartStoreLocked();
+        }
+    }
+
+    private AndroidLaunchRestartStore restartStoreLocked() {
         if (launchRestartStore == null) {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             launchRestartStore = new AndroidLaunchRestartStore(new AndroidLaunchRestartStore.Storage() {
@@ -1753,7 +1761,17 @@ public class GodotApp extends GodotActivity {
     }
 
 	// AES-256-GCM encryption via Android Keystore (hardware-backed TEE).
+	// Static lock: the check-then-create below must happen once, or two threads on first use
+	// could each create a key and the second would replace the one the first just encrypted with.
+	private static final Object KEYSTORE_LOCK = new Object();
+
 	private SecretKey getOrCreateKeystoreKey() throws Exception {
+		synchronized (KEYSTORE_LOCK) {
+			return getOrCreateKeystoreKeyLocked();
+		}
+	}
+
+	private SecretKey getOrCreateKeystoreKeyLocked() throws Exception {
 		KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
 		keyStore.load(null);
 
@@ -1808,11 +1826,27 @@ public class GodotApp extends GodotActivity {
 			cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
 			byte[] plaintext = cipher.doFinal(ciphertext);
 			return new String(plaintext, "UTF-8");
+		} catch (javax.crypto.AEADBadTagException
+				| android.security.keystore.KeyPermanentlyInvalidatedException
+				| java.security.UnrecoverableKeyException
+				| IllegalArgumentException
+				| IndexOutOfBoundsException
+				| NegativeArraySizeException e) {
+			// The data or its key is gone for good (wrong tag, mangled bytes, key invalidated).
+			Log.e(TAG, "Decryption failed: the stored data can't be read any more", e);
+			return DECRYPT_CORRUPT;
 		} catch (Exception e) {
-			Log.e(TAG, "Decryption failed", e);
+			// Anything else (the keystore busy or not ready yet) may work next time: plain null,
+			// so the caller keeps the file instead of signing the player out.
+			Log.e(TAG, "Decryption failed (may be temporary)", e);
 			return null;
 		}
 	}
+
+	// Returned by decryptString for data that can never be decrypted (C#: AndroidEncryptedJsonFile).
+	// Plain text on purpose (a NUL may not survive Godot's string bridge); real plaintext is JSON
+	// and starts with "{", so it can't look like this.
+	static final String DECRYPT_CORRUPT = "spirelink:decrypt-corrupt";
 
 	public String getExternalFilesDirPath() {
 		File dir = getExternalFilesDir(null);
@@ -1989,8 +2023,12 @@ public class GodotApp extends GodotActivity {
 				startActivity(intent);
 			} catch (Exception e) {
 				Log.w(TAG, "Failed to open app-specific storage settings, trying general", e);
-				Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-				startActivity(intent);
+				try {
+					startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+				} catch (RuntimeException e2) {
+					// Some phones have neither settings screen; a crash would end the launcher.
+					Log.w(TAG, "No storage permission settings screen on this phone", e2);
+				}
 			}
 		} else {
 			requestPermissions(new String[] { android.Manifest.permission.WRITE_EXTERNAL_STORAGE }, 1);
@@ -3044,11 +3082,17 @@ public class GodotApp extends GodotActivity {
 		final java.util.concurrent.atomic.AtomicReference<String> result =
 			new java.util.concurrent.atomic.AtomicReference<>();
 		final java.util.concurrent.CountDownLatch completed = new java.util.concurrent.CountDownLatch(1);
+		// Set when the main thread stopped waiting: the response then has no reader, so the worker
+		// deletes its downloaded body file itself.
+		final java.util.concurrent.atomic.AtomicBoolean abandoned = new java.util.concurrent.atomic.AtomicBoolean();
 		Thread worker = new Thread(() -> {
 			try {
 				result.set(performHttpRequest(method, urlString, headersJson, bodyBase64, timeoutMs));
 			} finally {
 				completed.countDown();
+				if (abandoned.get()) {
+					discardAsyncHttpResponse(new AsyncHttpResponse(result.get()));
+				}
 			}
 		}, "STS2-http-bridge");
 		worker.setDaemon(true);
@@ -3060,6 +3104,11 @@ public class GodotApp extends GodotActivity {
 			// could otherwise hold the main thread far longer.
 			long waitMs = Math.max(1000L, Math.min(timeoutMs, 4000));
 			if (!completed.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+				abandoned.set(true);
+				// Finished in the instant between the timeout and the flag: clean up here.
+				if (completed.getCount() == 0) {
+					discardAsyncHttpResponse(new AsyncHttpResponse(result.get()));
+				}
 				Log.w(TAG, "HTTP bridge request on the main thread took too long; giving up: " + method + " " + sanitizeUrlForLog(urlString));
 				return "{\"error\":\"HTTP bridge request timed out on the main thread\"}";
 			}
@@ -3130,7 +3179,7 @@ public class GodotApp extends GodotActivity {
 			if (shouldStreamHttpResponseToFile(method, urlString, status, contentLength) && stream != null) {
 				File bodyFile = createHttpResponseTempFile();
 				try (InputStream in = stream; OutputStream out = new FileOutputStream(bodyFile)) {
-					copyStream(in, out);
+					copyHttpBodyBounded(in, out, contentLength);
 				} catch (IOException e) {
 					if (!bodyFile.delete()) {
 						Log.w(TAG, "Could not delete failed CDN response file: " + bodyFile.getAbsolutePath());
@@ -3283,10 +3332,28 @@ public class GodotApp extends GodotActivity {
 			|| tokenPrefix.regionMatches(true, 0, "https://", 0, 8);
 	}
 
-	private void copyStream(InputStream in, OutputStream out) throws IOException {
+	// Bodies streamed to a file (depot chunks and manifests, large GETs) arrive before any hash is
+	// checked, sometimes over plain HTTP. So: never more than the server announced, at most
+	// 1 GiB when it announced nothing (Steam's chunks are about 1 MB, manifests tens of MB), and
+	// at most 30 minutes in all (the read timeout only covers gaps between reads, so a body
+	// trickling a byte at a time would otherwise never end).
+	private static final long MAX_STREAMED_HTTP_BODY_BYTES = 1L << 30;
+	private static final long MAX_STREAMED_HTTP_BODY_MS = 30L * 60L * 1000L;
+
+	private static void copyHttpBodyBounded(InputStream in, OutputStream out, long contentLength) throws IOException {
+		long limit = contentLength >= 0 ? contentLength : MAX_STREAMED_HTTP_BODY_BYTES;
+		long deadline = SystemClock.elapsedRealtime() + MAX_STREAMED_HTTP_BODY_MS;
 		byte[] buffer = new byte[65536];
+		long total = 0;
 		int read;
 		while ((read = in.read(buffer)) != -1) {
+			total += read;
+			if (total > limit) {
+				throw new IOException("HTTP response is larger than " + limit + " bytes");
+			}
+			if (SystemClock.elapsedRealtime() > deadline) {
+				throw new IOException("HTTP response took longer than 30 minutes");
+			}
 			out.write(buffer, 0, read);
 		}
 	}

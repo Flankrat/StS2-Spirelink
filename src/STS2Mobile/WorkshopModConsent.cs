@@ -24,9 +24,11 @@ internal static class WorkshopModConsent
         try
         {
             AppPaths.EnsureWorkshopDirectories();
-            File.WriteAllText(
+            // Atomic, so a crash mid-write can't leave a half-written marker.
+            new STS2Mobile.Launcher.AtomicFileWriter().WriteAllBytes(
                 AppPaths.AppPrivateWorkshopConsentMarkerPath,
-                $"acceptedUtc={DateTimeOffset.UtcNow:O}\nreason={reason ?? string.Empty}\n"
+                System.Text.Encoding.UTF8.GetBytes(
+                    $"acceptedUtc={DateTimeOffset.UtcNow:O}\nreason={reason ?? string.Empty}\n")
             );
             PatchHelper.Log("[Workshop] Workshop mod consent marker written");
         }

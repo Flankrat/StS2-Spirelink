@@ -67,6 +67,21 @@ internal static partial class Program
         repair.GetAwaiter().GetResult();
     }
 
+    // Only this code's own artifact names count as a pack's staging/backup/rejected folders; a
+    // branch whose folder name merely starts the same way is someone else's.
+    private static void RuntimePackArtifactNamesAreExact()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var id2 = Guid.NewGuid().ToString("N");
+        True(RuntimePackPromoter.IsOwnedArtifactName("public.backup." + id, "public"), "real backup name");
+        True(RuntimePackPromoter.IsOwnedArtifactName("public.rejected." + id, "public"), "real rejected name");
+        True(RuntimePackPromoter.IsOwnedArtifactName("public.staging." + id + "." + id2, "public"), "real staging name");
+        True(!RuntimePackPromoter.IsOwnedArtifactName("public.backup.x-1a2b3c4d", "public"), "branch 'public.backup.x' is not a backup");
+        True(!RuntimePackPromoter.IsOwnedArtifactName("public.backup." + id + "-1a2b3c4d", "public"), "look-alike with a branch hash is not a backup");
+        True(!RuntimePackPromoter.IsOwnedArtifactName("public.staging." + id, "public"), "staging needs both ids");
+        True(!RuntimePackPromoter.IsOwnedArtifactName("publicx.backup." + id, "public"), "other pack name");
+    }
+
     private static void Throws(Action action, string message)
     {
         try

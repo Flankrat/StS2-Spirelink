@@ -13,12 +13,16 @@ internal sealed partial class SteamConnection
 
     internal void ResumeIdleTimeout()
     {
-        if (Interlocked.Decrement(ref _idleSuspendCount) <= 0)
+        var remaining = Interlocked.Decrement(ref _idleSuspendCount);
+        // Only an underflow (an extra Resume) is corrected, and only if nothing changed since:
+        // writing 0 unconditionally could erase another thread's Suspend made in between.
+        if (remaining < 0)
         {
-            _idleSuspendCount = 0;
-            if (IsConnected)
-                ResetIdleTimer();
+            Interlocked.CompareExchange(ref _idleSuspendCount, 0, remaining);
+            remaining = 0;
         }
+        if (remaining == 0 && IsConnected)
+            ResetIdleTimer();
     }
 
     // Enters Draining state: waits for pending RPCs to complete, then disconnects.
@@ -78,7 +82,11 @@ internal sealed partial class SteamConnection
         Flush();
         var callbackPumpStopped = Teardown();
         _disposed = true;
-        _sendLock.Dispose();
+        // A cloud request may still hold the send lock (it can run up to 45 s, the drain above
+        // waits 5); disposing it then made that request's Release throw. Disposed only when free;
+        // otherwise left to the GC (a SemaphoreSlim whose wait handle was never used holds nothing).
+        if (_sendLock.Wait(0))
+            _sendLock.Dispose();
         if (callbackPumpStopped)
             _connectedGate.Dispose();
         else

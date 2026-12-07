@@ -32,15 +32,25 @@ final class LauncherIntentExtras {
 
 	/** Replaces the intent's extras with only the accepted true/false flags. */
 	static void sanitize(Intent intent) {
-		if (intent == null || intent.getExtras() == null) {
+		if (intent == null) {
 			return;
 		}
 		Bundle kept = new Bundle();
-		for (String key : ACCEPTED_FLAGS) {
-			// getBooleanExtra returns false for a missing key or a value of another type.
-			if (intent.getBooleanExtra(key, false)) {
-				kept.putBoolean(key, true);
+		try {
+			if (intent.getExtras() == null) {
+				return;
 			}
+			for (String key : ACCEPTED_FLAGS) {
+				// getBooleanExtra returns false for a missing key or a value of another type.
+				if (intent.getBooleanExtra(key, false)) {
+					kept.putBoolean(key, true);
+				}
+			}
+		} catch (RuntimeException e) {
+			// Reading the extras unpacks all of them; a value of a class this app doesn't have
+			// (sent by another app) throws there (BadParcelableException and similar, Android 12
+			// and older). Such a launch keeps no extras instead of crashing the launcher.
+			android.util.Log.w("STS2Mobile", "Ignored unreadable launch extras", e);
 		}
 		intent.replaceExtras(kept);
 	}

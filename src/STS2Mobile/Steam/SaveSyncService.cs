@@ -1437,12 +1437,26 @@ internal sealed class SaveSyncService
         CancellationToken cancellationToken
     )
     {
-        var files = new Dictionary<string, CapturedFile>(StringComparer.Ordinal);
+        // Two cloud names can become the same local path ("a/b.save" and "a\b.save" after
+        // cleanup); adding both threw, and every pull failed. The newer one wins.
+        var newest = new Dictionary<string, SteamCloudTransport.RemoteFile>(StringComparer.Ordinal);
         foreach (var remote in remoteFiles)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!TryGetManagedSavePath(remote.Path, out var path))
+            if (!TryGetManagedSavePath(remote.Path, out var managedPath))
                 continue;
+            if (newest.TryGetValue(managedPath, out var seen))
+            {
+                PatchHelper.Log($"[Save] Two Steam Cloud files map to {managedPath}; using the newer one");
+                if (remote.ModifiedAt <= seen.ModifiedAt)
+                    continue;
+            }
+            newest[managedPath] = remote;
+        }
+
+        var files = new Dictionary<string, CapturedFile>(StringComparer.Ordinal);
+        foreach (var (path, remote) in newest)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!files.ContainsKey(path) && files.Count == MaxSaveFiles)
                 throw new InvalidOperationException(
                     $"Save file count exceeds {MaxSaveFiles}"

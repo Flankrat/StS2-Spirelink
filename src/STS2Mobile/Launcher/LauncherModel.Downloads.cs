@@ -40,13 +40,17 @@ internal partial class LauncherModel
         }
     }
 
+    // The check is made under the lock, the callback runs outside it: callbacks update the
+    // Android notification through the bridge, which waits for the main thread, and the main
+    // thread may itself be waiting for _downloadSync (Pause) — the UI then froze until the
+    // bridge's fallback took over a second later.
     private void RaiseCurrentDownload(int generation, Action callback)
     {
+        bool current;
         lock (_downloadSync)
-        {
-            if (generation == _downloadGeneration && _disposeTask == null)
-                callback();
-        }
+            current = generation == _downloadGeneration && _disposeTask == null;
+        if (current)
+            callback();
     }
 
     private const string NotConnectedMessage = "Not connected";

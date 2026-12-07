@@ -10,10 +10,12 @@ import android.os.Build;
 import android.os.ParcelFileDescriptor;
 
 public final class FMOD {
-	private static boolean initialized;
+	// volatile: set on the main thread, read by FMOD's own threads (checkInit, file and audio
+	// device lookups).
+	private static volatile boolean initialized;
 	// The application context (set in init), which lives as long as the process: no leak.
 	@android.annotation.SuppressLint("StaticFieldLeak")
-	private static Context context;
+	private static volatile Context context;
 
 	static {
 		System.loadLibrary("fmod");

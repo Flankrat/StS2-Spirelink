@@ -357,7 +357,25 @@ internal static class RuntimePackPromoter
             {
                 continue;
             }
+            // A staging folder changed in the last few minutes may still be being written by
+            // another attempt (RuntimePackWriter); deleting it would break that attempt. A later
+            // cleanup removes it once it is clearly abandoned.
+            if (Path.GetFileName(directory).Contains(".staging.", StringComparison.Ordinal)
+                && IsRecentlyWritten(directory))
+                continue;
             TryDeleteObsoleteDirectory(directory);
+        }
+    }
+
+    private static bool IsRecentlyWritten(string directory)
+    {
+        try
+        {
+            return DateTime.UtcNow - Directory.GetLastWriteTimeUtc(directory) < TimeSpan.FromMinutes(10);
+        }
+        catch (IOException)
+        {
+            return true; // can't tell: keep it
         }
     }
 
@@ -369,12 +387,37 @@ internal static class RuntimePackPromoter
         var parent = Path.GetDirectoryName(finalDirectory);
         if (string.IsNullOrWhiteSpace(parent) || !Directory.Exists(parent))
             return Array.Empty<string>();
+        var finalName = Path.GetFileName(finalDirectory);
         return Directory.EnumerateDirectories(
             parent,
-            Path.GetFileName(finalDirectory) + suffix + "*",
+            finalName + suffix + "*",
             SearchOption.TopDirectoryOnly
-        );
+        ).Where(path => IsOwnedArtifactName(Path.GetFileName(path), finalName));
     }
+
+    // Exactly the names this code creates: "<pack>.backup.<32 hex>", "<pack>.rejected.<32 hex>",
+    // "<pack>.staging.<32 hex>.<32 hex>". A prefix match alone would also take in another
+    // branch's folder whose name happens to start the same way (a branch called
+    // "public.backup.x" lives in "public.backup.x-<hash>") and delete or "recover" it.
+    internal static bool IsOwnedArtifactName(string name, string finalName)
+    {
+        if (name == null || !name.StartsWith(finalName + ".", StringComparison.Ordinal))
+            return false;
+        var rest = name[(finalName.Length + 1)..];
+        if (rest.StartsWith("backup.", StringComparison.Ordinal))
+            return IsGuidN(rest["backup.".Length..]);
+        if (rest.StartsWith("rejected.", StringComparison.Ordinal))
+            return IsGuidN(rest["rejected.".Length..]);
+        if (rest.StartsWith("staging.", StringComparison.Ordinal))
+        {
+            var ids = rest["staging.".Length..].Split('.');
+            return ids.Length == 2 && IsGuidN(ids[0]) && IsGuidN(ids[1]);
+        }
+        return false;
+    }
+
+    private static bool IsGuidN(string text)
+        => text.Length == 32 && text.All(Uri.IsHexDigit);
 
     private static void DeleteDirectory(string path)
     {

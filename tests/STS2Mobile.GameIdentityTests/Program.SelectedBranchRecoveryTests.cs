@@ -281,9 +281,10 @@ internal static partial class Program
             fixture.Branch
         );
         Directory.CreateDirectory(finalDirectory);
-        Directory.CreateDirectory(finalDirectory + ".staging.interrupted");
-        Directory.CreateDirectory(finalDirectory + ".backup.interrupted");
-        Directory.CreateDirectory(finalDirectory + ".rejected.interrupted");
+        // The real artifact formats (RuntimePackPromoter.IsOwnedArtifactName).
+        Directory.CreateDirectory(finalDirectory + ".staging." + Guid.NewGuid().ToString("N") + "." + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(finalDirectory + ".backup." + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(finalDirectory + ".rejected." + Guid.NewGuid().ToString("N"));
         File.WriteAllText(finalDirectory + ".promotion.lock", "", Encoding.UTF8);
 
         var result = SelectedBranchRecovery.Execute(
@@ -399,10 +400,15 @@ internal static partial class Program
             "runtime-pack",
             Encoding.UTF8
         );
-        Directory.CreateDirectory(finalDirectory + ".staging.seed");
-        Directory.CreateDirectory(finalDirectory + ".backup.seed");
+        Directory.CreateDirectory(finalDirectory + SeedStagingSuffix);
+        Directory.CreateDirectory(finalDirectory + SeedBackupSuffix);
         return finalDirectory;
     }
+
+    // Fixed ids in the real artifact formats, so the other-branch check can find them again.
+    private const string SeedId = "5eed00000000000000000000000000a1";
+    private const string SeedStagingSuffix = ".staging." + SeedId + "." + SeedId;
+    private const string SeedBackupSuffix = ".backup." + SeedId;
 
     private static byte[][] SnapshotBranch(
         GameInstallFixture fixture,
@@ -442,11 +448,11 @@ internal static partial class Program
             );
         }
         True(
-            Directory.Exists(runtimePackDirectory + ".staging.seed"),
+            Directory.Exists(runtimePackDirectory + SeedStagingSuffix),
             "Other-branch runtime staging must be preserved."
         );
         True(
-            Directory.Exists(runtimePackDirectory + ".backup.seed"),
+            Directory.Exists(runtimePackDirectory + SeedBackupSuffix),
             "Other-branch runtime backup must be preserved."
         );
     }

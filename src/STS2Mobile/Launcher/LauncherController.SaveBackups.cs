@@ -48,6 +48,9 @@ internal sealed partial class LauncherController
 
     private void StartRestore(string name)
     {
+        // Not while Play is waiting to launch (see StartSaveSync).
+        if (Volatile.Read(ref _launchAfterSaveSyncPending) != 0)
+            return;
         if (Interlocked.CompareExchange(ref _saveSyncRunning, 1, 0) != 0)
         {
             _view.SetStatus("A save sync is running. Try the restore again when it finishes.", LauncherStatusSeverity.Warning);

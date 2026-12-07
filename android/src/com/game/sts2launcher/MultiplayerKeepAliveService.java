@@ -200,14 +200,15 @@ public final class MultiplayerKeepAliveService extends Service {
 				// Stopped before it got here. startForeground had to be called anyway (Android
 				// requires it after startForegroundService); now leave without taking any lock.
 				Log.i(TAG, "Multiplayer keep-alive service: stop arrived before start; stopping");
-				stopSelf();
+				// With startId: if a newer start is already queued, the service stays for it.
+				stopSelf(startId);
 				return START_NOT_STICKY;
 			}
 			acquireLocks();
 			Log.i(TAG, "Multiplayer keep-alive service started (Wi-Fi lock held; wake lock while the screen is off)");
 		} catch (RuntimeException e) {
 			Log.w(TAG, "Multiplayer keep-alive service could not enter the foreground", e);
-			stopSelf();
+			stopSelf(startId);
 		}
 		// If Android kills the app, the connection is gone anyway: do not restart on its own.
 		return START_NOT_STICKY;

@@ -97,6 +97,14 @@ internal sealed partial class LauncherController
         bool overwriteConfirmed
     )
     {
+        // Play is waiting to launch (it cancelled the running sync and is about to restart into
+        // the game): a sync started now (after a sign-in, or a conflict confirm) would be cut off
+        // halfway by that restart and could leave a mix of old and new saves.
+        if (Volatile.Read(ref _launchAfterSaveSyncPending) != 0)
+        {
+            PatchHelper.Log("[Cloud] Save sync not started: the game is launching");
+            return;
+        }
         if (Interlocked.CompareExchange(ref _saveSyncRunning, 1, 0) != 0)
             return;
 
@@ -283,8 +291,15 @@ internal sealed partial class LauncherController
         var syncTask = CancelActiveSaveSync();
         if (syncTask == null || syncTask.IsCompleted)
         {
-            Interlocked.Exchange(ref _launchAfterSaveSyncPending, 0);
-            launch();
+            // The flag stays set until launch() has run, so no sync can slip in before it.
+            try
+            {
+                launch();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _launchAfterSaveSyncPending, 0);
+            }
             return;
         }
 
@@ -306,11 +321,18 @@ internal sealed partial class LauncherController
 
         _runOnMainThread(() =>
         {
-            Interlocked.Exchange(ref _launchAfterSaveSyncPending, 0);
-            if (Volatile.Read(ref _saveSyncUiAvailable) != 0)
+            try
             {
-                if (cleanupFinished) launch();
-                else _view.SetStatus("Save synchronization is still finishing. Launch was stopped to protect your saves. Wait, then press Play again.", LauncherStatusSeverity.Warning);
+                if (Volatile.Read(ref _saveSyncUiAvailable) != 0)
+                {
+                    if (cleanupFinished) launch();
+                    else _view.SetStatus("Save synchronization is still finishing. Launch was stopped to protect your saves. Wait, then press Play again.", LauncherStatusSeverity.Warning);
+                }
+            }
+            finally
+            {
+                // Cleared only after launch() ran (see StartSaveSync).
+                Interlocked.Exchange(ref _launchAfterSaveSyncPending, 0);
             }
         });
     }

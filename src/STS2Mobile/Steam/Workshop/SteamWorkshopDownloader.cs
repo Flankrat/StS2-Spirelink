@@ -605,8 +605,10 @@ internal sealed class SteamWorkshopDownloader : IDisposable
                 continue;
             }
 
-            extractedBytes += entry.Length;
-            if (extractedBytes > MaxWorkshopDownloadBytes)
+            // The declared size is a quick early refusal; the real limit is on the bytes that come
+            // out while copying, because a crafted zip can declare a small size and expand to far
+            // more (a zip bomb filling the phone's storage).
+            if (extractedBytes + entry.Length > MaxWorkshopDownloadBytes)
                 throw new InvalidOperationException(
                     $"Workshop zip expands over {MaxWorkshopDownloadBytes} bytes"
                 );
@@ -615,7 +617,21 @@ internal sealed class SteamWorkshopDownloader : IDisposable
             if (!string.IsNullOrWhiteSpace(parent))
                 Directory.CreateDirectory(parent);
 
-            entry.ExtractToFile(destination, overwrite: true);
+            using (var input = entry.Open())
+            using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var buffer = new byte[81920];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    extractedBytes += read;
+                    if (extractedBytes > MaxWorkshopDownloadBytes)
+                        throw new InvalidOperationException(
+                            $"Workshop zip expands over {MaxWorkshopDownloadBytes} bytes"
+                        );
+                    output.Write(buffer, 0, read);
+                }
+            }
         }
     }
 

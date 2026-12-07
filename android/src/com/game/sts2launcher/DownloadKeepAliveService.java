@@ -83,11 +83,16 @@ public final class DownloadKeepAliveService extends Service {
 			stopping = false;
 			Log.i(TAG, "Download keep-alive service started");
 			if (nothingToDo) {
-				stopSelf();
+				// Marked as stopping like stop() does, so a start() in the gap before onDestroy
+				// really starts the service again. With startId: a start already queued after
+				// this one keeps the service alive.
+				stopping = true;
+				stopSelf(startId);
 			}
 		} catch (RuntimeException e) {
 			Log.w(TAG, "Download keep-alive service could not enter the foreground", e);
-			stopSelf();
+			stopping = true;
+			stopSelf(startId);
 		}
 		// If Android kills the app, do not restart this service on its own.
 		return START_NOT_STICKY;

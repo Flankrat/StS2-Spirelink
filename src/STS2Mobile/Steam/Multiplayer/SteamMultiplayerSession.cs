@@ -193,30 +193,46 @@ internal sealed class SteamMultiplayerSession : IDisposable
         {
             _hostName = ""; // the notification then says "your friend"
         }
-        _backgroundPump = new Timer(_ => BackgroundPump(), null, BackgroundPumpIntervalMs, BackgroundPumpIntervalMs);
+        lock (_keepAliveLock)
+        {
+            // Closed while connecting: no timer that nothing would ever stop.
+            if (_keepAliveStopped)
+                return;
+            _backgroundPump = new Timer(_ => BackgroundPump(), null, BackgroundPumpIntervalMs, BackgroundPumpIntervalMs);
+        }
         PatchHelper.Log("[SteamMP] Background pump on");
         SetKeepAliveService(_keepAliveService);
     }
 
     // The Android half: foreground service with notification (Leave button), wake/Wi-Fi locks,
     // away alerts. Also called when the setting changes during a session.
+    // Turning the service on and off is serialised with StopBackgroundKeepAlive (Dispose): a
+    // settings toggle racing a session close could otherwise start the service and a leave timer
+    // for a session that was already closed, with nothing left to stop them. The bridge calls
+    // stay inside the lock so they reach Android in the same order as the decisions.
+    private readonly object _keepAliveLock = new();
+    private bool _keepAliveStopped;
+
     internal void SetKeepAliveService(bool on)
     {
-        _keepAliveService = on;
-        if (!OperatingSystem.IsAndroid() || _disposed || on == _serviceOn || _backgroundPump == null)
-            return;
-        _serviceOn = on;
-        if (on)
+        lock (_keepAliveLock)
         {
-            AndroidGodotAppBridge.SetMultiplayerKeepAlive(true, _hostName);
-            _leavePoll = new Timer(_ => PollLeaveRequest(), null, LeavePollIntervalMs, LeavePollIntervalMs);
-            PatchHelper.Log("[SteamMP] Background keep-alive on (foreground service, Wi-Fi lock, wake lock while the screen is off)");
-        }
-        else
-        {
-            Interlocked.Exchange(ref _leavePoll, null)?.Dispose();
-            AndroidGodotAppBridge.SetMultiplayerKeepAlive(false);
-            PatchHelper.Log("[SteamMP] Background keep-alive off");
+            _keepAliveService = on;
+            if (!OperatingSystem.IsAndroid() || _keepAliveStopped || _disposed || on == _serviceOn || _backgroundPump == null)
+                return;
+            _serviceOn = on;
+            if (on)
+            {
+                AndroidGodotAppBridge.SetMultiplayerKeepAlive(true, _hostName);
+                _leavePoll = new Timer(_ => PollLeaveRequest(), null, LeavePollIntervalMs, LeavePollIntervalMs);
+                PatchHelper.Log("[SteamMP] Background keep-alive on (foreground service, Wi-Fi lock, wake lock while the screen is off)");
+            }
+            else
+            {
+                Interlocked.Exchange(ref _leavePoll, null)?.Dispose();
+                AndroidGodotAppBridge.SetMultiplayerKeepAlive(false);
+                PatchHelper.Log("[SteamMP] Background keep-alive off");
+            }
         }
     }
 
@@ -332,8 +348,13 @@ internal sealed class SteamMultiplayerSession : IDisposable
             {
                 if (notice == AwayNotice.Lost)
                 {
-                    _serviceOn = false; // notifyLost stops the service itself
-                    AndroidGodotAppBridge.NotifyMultiplayerLost(lostReason);
+                    lock (_keepAliveLock) // ordered with toggles and Stop (see SetKeepAliveService)
+                    {
+                        if (!_serviceOn)
+                            return;
+                        _serviceOn = false; // notifyLost stops the service itself
+                        AndroidGodotAppBridge.NotifyMultiplayerLost(lostReason);
+                    }
                 }
                 else
                 {
@@ -421,17 +442,22 @@ internal sealed class SteamMultiplayerSession : IDisposable
 
     private void StopBackgroundKeepAlive()
     {
-        var timer = Interlocked.Exchange(ref _backgroundPump, null);
-        if (timer == null)
-            return;
-        timer.Dispose();
-        Interlocked.Exchange(ref _leavePoll, null)?.Dispose();
-        if (_serviceOn && OperatingSystem.IsAndroid())
+        lock (_keepAliveLock)
         {
-            _serviceOn = false;
-            AndroidGodotAppBridge.SetMultiplayerKeepAlive(false);
+            // For good: a later SetKeepAliveService (settings toggle) must not start it again.
+            _keepAliveStopped = true;
+            Interlocked.Exchange(ref _leavePoll, null)?.Dispose();
+            var timer = Interlocked.Exchange(ref _backgroundPump, null);
+            if (timer == null)
+                return;
+            timer.Dispose();
+            if (_serviceOn && OperatingSystem.IsAndroid())
+            {
+                _serviceOn = false;
+                AndroidGodotAppBridge.SetMultiplayerKeepAlive(false);
+            }
+            PatchHelper.Log("[SteamMP] Background keep-alive off");
         }
-        PatchHelper.Log("[SteamMP] Background keep-alive off");
     }
 
     // Offers a relayed address next to the direct ones when relay.cfg names a TURN server.

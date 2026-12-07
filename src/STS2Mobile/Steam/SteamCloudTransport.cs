@@ -119,7 +119,7 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
     private readonly TimeSpan _operationTimeout;
     private readonly SemaphoreSlim _operationLock = new(1, 1);
     private bool _poisoned;
-    private bool _disposed;
+    private volatile bool _disposed; // read by operations on other threads (see Dispose)
 
     internal SteamCloudTransport(string accountName, string refreshToken)
         : this(
@@ -458,11 +458,23 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
         CancellationToken cancellationToken
     )
     {
-        using var response = await _http.SendAsync(request, cancellationToken)
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsByteArrayAsync(cancellationToken)
-            .ConfigureAwait(false);
+        // Bounded while reading, not after: a huge body must not be held in memory first.
+        if (response.Content.Headers.ContentLength > MaxCloudFileBytes)
+            throw new InvalidDataException("Cloud download is larger than any save file");
+        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var output = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (output.Length + read > MaxCloudFileBytes)
+                throw new InvalidDataException("Cloud download is larger than any save file");
+            output.Write(buffer, 0, read);
+        }
+        return output.ToArray();
     }
 
     private async Task SendHttpAsync(
@@ -686,6 +698,9 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
                 _connection.EndOperation();
             if (failed)
                 DiscardConnection();
+            // Disposed while this operation ran: the resources are released now that it's done.
+            if (_disposed)
+                DisposeResourcesOnce();
             _operationLock.Release();
         }
     }
@@ -721,14 +736,52 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
         }
     }
 
+    // An operation may be running (it holds _operationLock). Tearing its connection and HTTP
+    // client down under it, and disposing the lock it is about to Release, made it end in an
+    // ObjectDisposedException that hid its real result. So: free now if nothing runs, otherwise
+    // the running operation frees them in its finally. The lock itself is never disposed
+    // (a SemaphoreSlim whose wait handle was never used holds nothing to release).
     public void Dispose()
     {
         if (_disposed)
             return;
 
         _disposed = true;
+        if (_operationLock.Wait(0))
+        {
+            try
+            {
+                DisposeResourcesOnce();
+            }
+            finally
+            {
+                _operationLock.Release();
+            }
+            return;
+        }
+        // Busy: free them once the running operation lets go (it may have checked _disposed just
+        // before it was set, so it can't be relied on to do it).
+        _ = Task.Run(async () =>
+        {
+            await _operationLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                DisposeResourcesOnce();
+            }
+            finally
+            {
+                _operationLock.Release();
+            }
+        });
+    }
+
+    private int _resourcesDisposed;
+
+    private void DisposeResourcesOnce()
+    {
+        if (Interlocked.Exchange(ref _resourcesDisposed, 1) != 0)
+            return;
         _connection.Dispose();
         _http.Dispose();
-        _operationLock.Dispose();
     }
 }

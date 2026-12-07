@@ -206,12 +206,29 @@ internal sealed partial class LauncherDiagnosticsCoordinator
             CrashReportStore.Discard(crash);
             var shortId = result.EventId.Length >= 8 ? result.EventId[..8] : result.EventId;
             PatchHelper.Log($"[Report] Report sent to Sentry, event {result.EventId}");
-            _view.SetStatus($"Report sent. Thank you! Report ID: {shortId}", LauncherStatusSeverity.Information);
-            _view.AppendLog($"Report sent. Report ID: {result.EventId}");
+            UpdateViewIfAlive(() =>
+            {
+                _view.SetStatus($"Report sent. Thank you! Report ID: {shortId}", LauncherStatusSeverity.Information);
+                _view.AppendLog($"Report sent. Report ID: {result.EventId}");
+            });
             return;
         }
         // A C# crash that could not be sent keeps its file, so it is offered again next start.
         PatchHelper.Log($"[Report] Report could not be sent: {result.Problem}");
-        _view.SetStatus("The report could not be sent. Check your connection and try again, or use Export launcher log.", LauncherStatusSeverity.Warning);
+        UpdateViewIfAlive(() => _view.SetStatus("The report could not be sent. Check your connection and try again, or use Export launcher log.", LauncherStatusSeverity.Warning));
+    }
+
+    // The send can finish after Play launched the game, when the launcher's nodes are gone; the
+    // result is already logged (and the crash file handled), so a freed view is simply skipped.
+    private static void UpdateViewIfAlive(Action update)
+    {
+        try
+        {
+            update();
+        }
+        catch (ObjectDisposedException)
+        {
+            PatchHelper.Log("[Report] Launcher screen was closed before the report result arrived");
+        }
     }
 }

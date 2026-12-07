@@ -175,6 +175,8 @@ internal sealed partial class ShaderWarmupScreen : Control
         finally
         {
             _warmupFinished = true;
+            // Finished, cut short or failed: the notification goes away either way.
+            ShaderWarmupNotification.Clear();
         }
 
         _tcs?.TrySetResult(true);

@@ -33,6 +33,9 @@ internal sealed partial class ShaderWarmupScreen
                     progress.SetStatus(Status);
                 if (Detail != null)
                     progress.SetDetail(Detail);
+                // Same numbers go to the Android notification (scan = 0-50%, compile = 50-100%).
+                if (Progress.HasValue)
+                    ShaderWarmupNotification.Progress(Progress.Value, Detail ?? Status ?? "");
             }
         }
 

@@ -2,6 +2,7 @@ package com.game.sts2launcher;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -10,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.util.Log;
 
 /**
@@ -22,6 +24,7 @@ import android.util.Log;
  *
  * States (sent from C# through GodotApp.updateDownloadNotification):
  * progress = running, paused / done / failed = finished one way or another, clear = remove.
+ * shaders / shaders-clear = the separate shader-compiling notification on first game start.
  */
 final class DownloadNotifier {
 	private static final String TAG = "STS2Mobile";
@@ -32,6 +35,11 @@ final class DownloadNotifier {
 	private static final int RESULT_ID = 4202;
 	private static final int PERMISSION_REQUEST_CODE = 4203;
 	private static boolean permissionAsked;
+	/** Shader-compiling notification (first game start); plain notification, no service. */
+	private static final int SHADER_ID = 4204;
+	private static volatile boolean shaderActive;
+	private static volatile int shaderPercent;
+	private static boolean pauseWatcherRegistered;
 
 	private DownloadNotifier() {
 	}
@@ -43,6 +51,21 @@ final class DownloadNotifier {
 			return;
 		}
 		ensureChannel(manager);
+
+		// Shader compiling has its own notification and never touches the download one.
+		if ("shaders".equals(state)) {
+			askForPermissionOnce(activity);
+			watchForAppPause(activity);
+			shaderPercent = percent;
+			shaderActive = true;
+			manager.notify(SHADER_ID, build(context, state, percent, text));
+			return;
+		}
+		if ("shaders-clear".equals(state)) {
+			shaderActive = false;
+			manager.cancel(SHADER_ID);
+			return;
+		}
 
 		if ("progress".equals(state)) {
 			// Android 13+ only shows notifications after the player allows them; ask once.
@@ -66,6 +89,41 @@ final class DownloadNotifier {
 			return;
 		}
 		manager.notify(RESULT_ID, build(context, state, percent, text));
+	}
+
+	/**
+	 * Shaders are compiled by drawing them, and Android stops the app drawing while it is off
+	 * screen. So when the player leaves mid-compile, say that it is waiting for them instead of
+	 * showing a bar that looks stuck. The next progress update replaces this text again.
+	 */
+	private static void watchForAppPause(Activity activity) {
+		if (pauseWatcherRegistered) {
+			return;
+		}
+		pauseWatcherRegistered = true;
+		final Context context = activity.getApplicationContext();
+		activity.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+			@Override
+			public void onActivityPaused(Activity paused) {
+				if (!shaderActive || !(paused instanceof GodotApp)) {
+					return;
+				}
+				NotificationManager manager =
+					(NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+				if (manager != null) {
+					manager.notify(SHADER_ID, build(
+						context, "shaders", shaderPercent, "Paused. Open StS2 Spirelink to continue."));
+				}
+			}
+
+			// The interface has seven methods; only the pause one is needed.
+			@Override public void onActivityCreated(Activity a, Bundle b) { }
+			@Override public void onActivityStarted(Activity a) { }
+			@Override public void onActivityResumed(Activity a) { }
+			@Override public void onActivityStopped(Activity a) { }
+			@Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+			@Override public void onActivityDestroyed(Activity a) { }
+		});
 	}
 
 	/** A generic "downloading" notification for the keep-alive service when it has none of its own. */
@@ -114,7 +172,13 @@ final class DownloadNotifier {
 		String title;
 		int icon;
 		boolean running = "progress".equals(state);
-		if (running) {
+		if ("shaders".equals(state)) {
+			title = "Compiling shaders";
+			icon = android.R.drawable.stat_notify_sync;
+			builder.setProgress(100, Math.max(0, Math.min(100, percent)), percent <= 0);
+			// Left swipeable (not ongoing): if the game crashes mid-compile nothing would
+			// remove an ongoing notification, and it would be stuck in the shade.
+		} else if (running) {
 			title = "Downloading game files";
 			icon = android.R.drawable.stat_sys_download;
 			// A bar with a real percentage when known; a moving bar while checking/preparing.

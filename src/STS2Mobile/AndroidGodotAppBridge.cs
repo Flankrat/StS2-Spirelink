@@ -16,7 +16,8 @@ internal static class AndroidGodotAppBridge
     internal static void RestartApp() => CallVoid("restartApp");
 
     // Shows, updates or removes the Android download notification.
-    // state: progress, paused, done, failed or clear (see DownloadNotifier.java).
+    // state: progress, paused, done, failed or clear (see DownloadNotifier.java);
+    // shaders / shaders-clear drive the separate shader-compiling notification.
     internal static void UpdateDownloadNotification(string state, int percent, string text)
         => CallVoid("updateDownloadNotification", state ?? "clear", percent, text ?? "");
 

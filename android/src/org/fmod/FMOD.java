@@ -59,4 +59,15 @@ public final class FMOD {
 	private static native void nativeInit(Context context);
 
 	private static native void nativeClose();
+
+	// libfmod.so's JNI_OnLoad registers these three natives on this class. If any is missing,
+	// RegisterNatives fails, JNI_OnLoad returns an error, and loading libfmod.so throws
+	// UnsatisfiedLinkError ("Bad JNI version returned from JNI_OnLoad"), so FMOD's Android audio
+	// setup never ran. Names and signatures come from libfmod.so itself (Java_org_fmod_FMOD_*
+	// symbols, "()V"). FMOD calls into them; nothing in Java calls them.
+	static native void OutputAAudioHeadphonesChanged();
+
+	static native void SetInputEnumerationChanged();
+
+	static native void SetOutputEnumerationChanged();
 }

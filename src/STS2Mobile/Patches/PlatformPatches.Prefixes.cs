@@ -45,15 +45,27 @@ internal static partial class PlatformPatches
         return false;
     }
 
-    private static bool GetPlayerNamePrefix(ref string __result)
+    // During a Steam multiplayer session, players get their Steam names and this account's Steam
+    // id from the session, whichever platform the game asks about: much of the game asks with
+    // the primary platform, which is not Steam on Android, and the local id must match the
+    // id the host knows this player by.
+    private static bool GetPlayerNamePrefix(PlatformType platformType, ulong playerId, ref string __result)
     {
+        var session = STS2Mobile.Steam.Multiplayer.SteamMultiplayerSession.Current;
+        if (session != null && (platformType == PlatformType.Steam || (playerId >> 52) == 0x011))
+        {
+            var name = session.PlayerName(playerId);
+            __result = string.IsNullOrWhiteSpace(name) ? playerId.ToString() : name;
+            return false;
+        }
         __result = PlayerNameFallback;
         return false;
     }
 
-    private static bool GetLocalPlayerIdPrefix(ref ulong __result)
+    private static bool GetLocalPlayerIdPrefix(PlatformType platformType, ref ulong __result)
     {
-        __result = LocalPlayerIdFallback;
+        var session = STS2Mobile.Steam.Multiplayer.SteamMultiplayerSession.Current;
+        __result = session != null ? session.Self : LocalPlayerIdFallback;
         return false;
     }
 

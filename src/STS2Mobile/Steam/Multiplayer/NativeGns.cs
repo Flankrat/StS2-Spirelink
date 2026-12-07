@@ -1,0 +1,191 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace STS2Mobile.Steam.Multiplayer;
+
+// The native P2P transport: Valve's open-source GameNetworkingSockets behind the small C wrapper
+// in native/steam-p2p/source/sts2_gns.cpp (from JesseChagas/StS2-Mobile). All Steam C++ objects
+// and the private key stay in native code; C# only passes bytes and reads states.
+//
+// One transport at a time (the wrapper has a single global context).
+internal sealed class NativeGns : IDisposable
+{
+    private const string Library = "sts2_gns";
+    internal const int RequiredAbi = 4;
+    internal const int RequiredRevision = 7;
+
+    // Connection states (ESteamNetworkingConnectionState).
+    internal const int StateConnected = 3;
+    internal const int StateClosedByPeer = 4;
+    internal const int StateProblemDetectedLocally = 5;
+
+    // Send flags used by the game's own Steam transport (k_nSteamNetworkingSend_*).
+    internal const int SendUnreliable = 0;
+    internal const int SendReliable = 8;
+
+    private static readonly object Gate = new();
+    private static bool _active;
+    private bool _owns;
+    private readonly byte[] _signalBuffer = new byte[131072];
+    private readonly byte[] _receiveBuffer = new byte[1048576];
+    private readonly byte[] _eventBuffer = new byte[512];
+
+    // Absolute path from Android (ApplicationInfo.nativeLibraryDir), set before first use.
+    internal static string LibraryPath { get; set; } = "";
+
+    static NativeGns() => NativeLibrary.SetDllImportResolver(typeof(NativeGns).Assembly, Resolve);
+
+    private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if (name != Library)
+            return IntPtr.Zero;
+        if (!string.IsNullOrEmpty(LibraryPath))
+            return NativeLibrary.Load(LibraryPath);
+        return NativeLibrary.TryLoad("libsts2_gns.so", out var handle) ? handle : IntPtr.Zero;
+    }
+
+    // Fails early, with a plain message, if the APK carries an old or wrong library.
+    internal static void CheckAvailability()
+    {
+        if (sts_gns_abi_version() != RequiredAbi || TransportRevision < RequiredRevision)
+            throw new InvalidOperationException("The app's Steam networking library does not match this version. Reinstall the app.");
+    }
+
+    internal static int TransportRevision
+    {
+        get
+        {
+            try { return sts_gns_transport_revision(); }
+            catch (EntryPointNotFoundException) { return 0; }
+        }
+    }
+
+    internal NativeGns(ulong self, uint appId)
+    {
+        lock (Gate)
+        {
+            if (_active)
+                throw new InvalidOperationException("Another Steam connection is still closing. Try again in a moment.");
+            CheckAvailability();
+            var error = new byte[1024];
+            Require(sts_gns_init(self, appId, error, error.Length), error);
+            _active = _owns = true;
+        }
+    }
+
+    internal int LocalAddressCount() => sts_gns_local_address_count();
+
+    internal byte[] PublicKey()
+    {
+        var key = new byte[32];
+        var error = new byte[1024];
+        Require(sts_gns_public_key(key, key.Length, error, error.Length), error);
+        return key;
+    }
+
+    // Valve certificate authorities, from Steam's public networking config.
+    internal void AddAuthority(string certificate)
+    {
+        var error = new byte[1024];
+        Require(sts_gns_add_ca(certificate, error, error.Length), error);
+    }
+
+    internal void RevokeAuthority(ulong keyId) => sts_gns_revoke_ca(keyId);
+
+    // The certificate Steam signed for this session's public key.
+    internal void InstallCertificate(byte[] certificate, ulong authority, byte[] signature)
+    {
+        var error = new byte[1024];
+        Require(sts_gns_install_cert(certificate, certificate.Length, authority, signature, signature.Length, error, error.Length), error);
+    }
+
+    internal void Connect(ulong peer)
+    {
+        var error = new byte[1024];
+        if (sts_gns_connect(peer, error, error.Length) == 0)
+            throw new InvalidOperationException(Text(error));
+    }
+
+    internal void Pump() => sts_gns_pump();
+
+    // Signals carry ICE candidates and handshakes between the two peers, through Steam.
+    internal bool InputSignal(byte[] bytes) => sts_gns_input_signal(bytes, bytes.Length) != 0;
+
+    internal (ulong Peer, byte[] Bytes)? PollSignal()
+    {
+        var size = sts_gns_poll_signal(out var peer, _signalBuffer, _signalBuffer.Length);
+        if (size < 0)
+            throw new InvalidDataException("A native signal was larger than allowed.");
+        return size == 0 ? null : (peer, _signalBuffer[..size]);
+    }
+
+    internal (int State, int Reason, string Detail)? PollEvent()
+    {
+        var available = sts_gns_poll_event(out var state, out var reason, _eventBuffer, _eventBuffer.Length);
+        return available == 0 ? null : (state, reason, Text(_eventBuffer));
+    }
+
+    internal (byte[] Bytes, int Flags, int Channel)? Receive()
+    {
+        var size = sts_gns_receive(_receiveBuffer, _receiveBuffer.Length, out var flags, out var channel);
+        if (size == -1)
+            throw new IOException("The connection cannot receive messages.");
+        if (size < 0)
+            throw new InvalidDataException("A game message was larger than allowed.");
+        return size == 0 ? null : (_receiveBuffer[..size], flags, channel);
+    }
+
+    internal void Send(byte[] bytes, int flags)
+    {
+        var result = sts_gns_send(bytes, bytes.Length, flags);
+        if (result != 1)
+            throw new IOException("Sending to the host failed (" + result + ").");
+    }
+
+    // Starts closing but keeps the context, so close/ack signals can still be forwarded.
+    internal bool BeginClose() => sts_gns_begin_close() != 0;
+
+    public void Dispose()
+    {
+        lock (Gate)
+        {
+            if (!_owns)
+                return;
+            sts_gns_close();
+            _owns = _active = false;
+        }
+    }
+
+    private static string Text(byte[] buffer)
+    {
+        var end = Array.IndexOf(buffer, (byte)0);
+        return Encoding.UTF8.GetString(buffer, 0, end < 0 ? buffer.Length : end);
+    }
+
+    private static void Require(int success, byte[] error)
+    {
+        if (success <= 0)
+            throw new InvalidOperationException(Text(error));
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_abi_version();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_transport_revision();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_local_address_count();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_init(ulong self, uint app, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_public_key([Out] byte[] key, int size, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_add_ca([MarshalAs(UnmanagedType.LPUTF8Str)] string certificate, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_revoke_ca(ulong id);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_install_cert(byte[] cert, int length, ulong authority, byte[] signature, int signatureLength, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint sts_gns_connect(ulong peer, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_input_signal(byte[] bytes, int size);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_pump();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_poll_signal(out ulong peer, [Out] byte[] bytes, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_poll_event(out int state, out int reason, [Out] byte[] detail, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_receive([Out] byte[] bytes, int capacity, out int flags, out int channel);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_send(byte[] bytes, int size, int flags);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_begin_close();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_close();
+}

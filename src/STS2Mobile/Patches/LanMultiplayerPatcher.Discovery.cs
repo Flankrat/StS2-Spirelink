@@ -299,10 +299,12 @@ internal static partial class LanMultiplayerPatcher
         CloseDiscovery();
         _discovery = new LanDiscovery();
         _discovery.Start(screen, buttonContainer);
+        OpenSteamLobbies(screen, buttonContainer);
     }
 
     private static void CloseDiscovery()
     {
+        CloseSteamLobbies();
         _discovery?.Stop();
         _discovery = null;
     }

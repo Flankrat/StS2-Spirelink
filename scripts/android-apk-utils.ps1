@@ -327,7 +327,9 @@ function Test-AndroidApkContents {
     $requiredNativeRuntimeLibs = @(
         "libSystem.Native.so",
         "libSystem.Security.Cryptography.Native.Android.so",
-        "libmonosgen-2.0.so"
+        "libmonosgen-2.0.so",
+        # Steam multiplayer transport (native/steam-p2p/build-android.sh)
+        "libsts2_gns.so"
     )
     $patchedMarker = ".NET: Android platform detected. Setting api_assemblies_dir to app data path"
     $staleMarker = ".NET: Android platform detected. Setting api_assemblies_dir directly to pck path"

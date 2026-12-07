@@ -63,6 +63,10 @@ internal sealed partial class SteamConnection : IDisposable
     private readonly ManualResetEventSlim _teardownComplete = new(false);
     private int _teardownStarted;
     private ulong _appAccessToken;
+    private readonly uint _loginId;
+    // Completed when Steam sends the friends list after logon (multiplayer needs it).
+    private readonly System.Threading.Tasks.TaskCompletionSource _friendsListReceived =
+        new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
 
     private ConnectionState State { get; set; } = ConnectionState.Idle;
     private bool IsConnected => State == ConnectionState.Connected;

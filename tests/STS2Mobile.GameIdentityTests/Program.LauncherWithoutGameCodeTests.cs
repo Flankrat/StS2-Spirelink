@@ -29,6 +29,10 @@ internal static partial class Program
         {
             if (!launcherNamespaces.Any(ns => type.FullName.StartsWith(ns + ".", StringComparison.Ordinal)))
                 continue;
+            // Steam multiplayer is the game's own network client and only ever runs inside the
+            // game, after sts2.dll is loaded.
+            if (type.FullName.StartsWith("STS2Mobile.Steam.Multiplayer.", StringComparison.Ordinal))
+                continue;
             var owner = type.DeclaringType == null ? type.FullName : OuterMost(type).FullName;
             if (allowed.Contains(owner))
                 continue;

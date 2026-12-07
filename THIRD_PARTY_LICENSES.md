@@ -43,6 +43,25 @@ This project uses the following third-party libraries and tools:
 - **Source**: https://github.com/SteamRE/SteamKit
 - **Android build**: Restored from NuGet, then modified by [SteamKitAndroidPatch](tools/SteamKitAndroidPatch/Program.cs) during APK assembly. The patch redirects crypto calls to the launcher's Android helper. The upstream source is linked above; the local transformation is included in this repository.
 
+## Valve GameNetworkingSockets
+
+- **License**: BSD 3-Clause ([text](native/steam-p2p/LICENSES/GameNetworkingSockets-LICENSE.txt))
+- **Copyright**: (c) Valve Corporation
+- **Source**: https://github.com/ValveSoftware/GameNetworkingSockets at `d534c19aa760df3fb75fd20db13ba1932b8a5463`
+- **Android build**: built by [native/steam-p2p/build-android.sh](native/steam-p2p/build-android.sh) into `libsts2_gns.so` (statically linked, with the two libraries below), after one change that lets Android list its network interfaces ([patch](native/steam-p2p/source/android-interfaces.patch)). Valve's proprietary Steam Datagram Relay is not included.
+
+## Protocol Buffers (C++)
+
+- **License**: BSD 3-Clause ([text](native/steam-p2p/LICENSES/protobuf-LICENSE.txt))
+- **Copyright**: (c) Google Inc.
+- **Source**: https://github.com/protocolbuffers/protobuf at v21.12 (3.21.12), statically linked into `libsts2_gns.so`.
+
+## OpenSSL
+
+- **License**: Apache 2.0 ([text](native/steam-p2p/LICENSES/OpenSSL-LICENSE.txt))
+- **Copyright**: (c) The OpenSSL Project Authors
+- **Source**: https://github.com/openssl/openssl at 3.5.9, statically linked into `libsts2_gns.so` (crypto for the P2P transport).
+
 ## .NET Runtime (Mono)
 
 - **License**: MIT

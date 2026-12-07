@@ -11,6 +11,13 @@ internal static partial class LanMultiplayerPatcher
         var raw = _ipLineEdit.Text.Trim();
         if (string.IsNullOrEmpty(raw))
             return;
+        // A friend's Steam ID joins over Steam; anything else is a LAN address.
+        if (TryParseSteamId(raw, out var steamHost))
+        {
+            SaveLastIp(raw);
+            JoinSteamHost(screen, steamHost);
+            return;
+        }
         var(ip, port) = ParseIpPort(raw);
         SaveLastIp(raw);
         JoinViaIp(screen, ip, port);
@@ -20,13 +27,10 @@ internal static partial class LanMultiplayerPatcher
     {
         if (_joinInProgress)
             return;
-        _joinInProgress = true;
         try
         {
             var connInit = _eNetClientConnInitCtor.Invoke(new object[] { Player2Id, ip, (ushort)port });
-            var task = _joinGameAsyncMethod.Invoke(screen, new object[] { connInit });
-            _taskHelperRunSafely?.Invoke(null, new object[] { task });
-            PatchHelper.Log($"Joining LAN game at {ip}:{port}");
+            StartJoin(screen, connInit, $"Joining LAN game at {ip}:{port}");
         }
         catch (Exception ex)
         {
@@ -50,13 +54,14 @@ internal static partial class LanMultiplayerPatcher
     private static LineEdit ApplyJoinScreenUi(Node screen, object noFriendsLabel, Action onManualJoinPressed)
     {
         var titleLabel = screen.GetNode("TitleLabel");
-        _setTextAutoSize?.Invoke(titleLabel, new object[] { "JOIN LAN GAME" });
+        _setTextAutoSize?.Invoke(titleLabel, new object[] { "JOIN A GAME" });
         if (noFriendsLabel != null)
-            _setTextAutoSize?.Invoke(noFriendsLabel, new object[] { "Searching for LAN hosts..." });
+            _setTextAutoSize?.Invoke(noFriendsLabel, new object[] { "Looking for LAN and Steam games..." });
         var ipEdit = CreateIpEdit();
         var joinButton = CreateJoinButton();
         var ipContainer = CreateIpContainer(ipEdit, joinButton);
         screen.AddChild(ipContainer);
+        screen.AddChild(CreateSteamStatus());
         ConnectJoinActions(ipEdit, joinButton, onManualJoinPressed);
         return ipEdit;
     }
@@ -64,7 +69,7 @@ internal static partial class LanMultiplayerPatcher
     private static LineEdit CreateIpEdit()
     {
         var ipEdit = new LineEdit();
-        ipEdit.PlaceholderText = "Enter host IP address";
+        ipEdit.PlaceholderText = "LAN host IP, or a friend's Steam ID";
         ipEdit.Text = LoadLastIp();
         ipEdit.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         ipEdit.AddThemeFontSizeOverride("font_size", EntryFontSize);

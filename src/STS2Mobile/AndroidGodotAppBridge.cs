@@ -113,6 +113,12 @@ internal static class AndroidGodotAppBridge
             () => (string)GetInstanceOnCurrentThread()?.Call("getInternalFilesDirPath")
         );
 
+    // Absolute path of a library packaged in the APK (the app's native library folder).
+    internal static string GetNativeLibraryPath(string fileName)
+        => AndroidBridgeDispatcher.Run(
+            () => (string)GetInstanceOnCurrentThread()?.Call("getNativeLibraryPath", fileName)
+        );
+
     internal static string GetVersionName()
         => AndroidBridgeDispatcher.Run(
             () => (string)GetInstanceOnCurrentThread()?.Call("getVersionName")

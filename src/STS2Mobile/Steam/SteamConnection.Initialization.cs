@@ -5,11 +5,15 @@ namespace STS2Mobile.Steam;
 
 internal sealed partial class SteamConnection
 {
-    internal SteamConnection(string accountName, string refreshToken, int idleTimeoutMs = 30_000)
+    // loginId: Steam keeps one session per account and login id. A second connection on the same
+    // phone (multiplayer next to cloud sync) needs its own id, or each would log the other off.
+    // 0 keeps SteamKit's default.
+    internal SteamConnection(string accountName, string refreshToken, int idleTimeoutMs = 30_000, uint loginId = 0)
     {
         _accountName = accountName;
         _refreshToken = refreshToken;
         _defaultIdleTimeoutMs = idleTimeoutMs;
+        _loginId = loginId;
 
         var config = SteamConnectionConfigurationFactory.Create();
         _client = new SteamClient(config);
@@ -28,5 +32,6 @@ internal sealed partial class SteamConnection
             EnterBackoff);
 
         RegisterCallbacks();
+        _callbackManager.Subscribe<SteamFriends.FriendsListCallback>(_ => _friendsListReceived.TrySetResult());
     }
 }

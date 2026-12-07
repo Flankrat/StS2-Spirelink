@@ -1436,6 +1436,13 @@ public class GodotApp extends GodotActivity {
 		return BuildConfig.VERSION_NAME;
 	}
 
+	// Absolute path of a native library packaged in the APK, for code that loads it from .NET
+	// (the Steam P2P transport). Android unpacks them into this app's native library folder.
+	public String getNativeLibraryPath(String fileName) {
+		String dir = getApplicationInfo().nativeLibraryDir;
+		return dir == null ? "" : new File(dir, fileName).getAbsolutePath();
+	}
+
 	// For crash reports: a report is only offered for the build that wrote it.
 	public int getVersionCode() {
 		return BuildConfig.VERSION_CODE;

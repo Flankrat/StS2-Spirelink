@@ -51,6 +51,8 @@ internal sealed partial class SteamConnection
             AccessToken = _refreshToken,
             ShouldRememberPassword = true,
         };
+        if (_loginId != 0)
+            details.LoginID = _loginId;
 
         if (OperatingSystem.IsAndroid())
         {

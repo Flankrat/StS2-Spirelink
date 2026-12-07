@@ -7,7 +7,6 @@ namespace STS2Mobile.Steam;
 public static partial class AndroidJavaCrypto
 {
     private static readonly ConditionalWeakTable<RSA, RsaPublicKey> RsaPublicKeys = new();
-    private const string RsaEncryptBase64BridgeMethod = "rsaEncryptBase64";
 
     public static void ImportSubjectPublicKeyInfo(
         AsymmetricAlgorithm algorithm,

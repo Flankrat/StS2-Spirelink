@@ -10,32 +10,12 @@ public static partial class AndroidJavaCrypto
         if (!OperatingSystem.IsAndroid())
             return rsa.Encrypt(data, padding);
 
-        var paddingName = RsaPaddingName(padding);
-
         if (!RsaPublicKeys.TryGetValue(rsa, out var key))
             throw new InvalidOperationException("RSA public key was not imported before encryption");
 
-        var keyArguments = key.ToBridgeArguments();
-        return CallBase64Bridge(
-            "RSA encryption",
-            RsaEncryptBase64BridgeMethod,
-            "Android Java RSA bridge returned an empty response",
-            keyArguments.SubjectPublicKeyInfo,
-            keyArguments.Modulus,
-            keyArguments.Exponent,
-            Convert.ToBase64String(data),
-            paddingName
-        );
-    }
-
-    private static string RsaPaddingName(RSAEncryptionPadding padding)
-    {
-        if (padding == RSAEncryptionPadding.Pkcs1)
-            return "PKCS1";
-
-        if (padding == RSAEncryptionPadding.OaepSHA1)
-            return "OAEP-SHA1";
-
-        throw new NotSupportedException($"Unsupported RSA padding: {padding}");
+        // Plain C# (ManagedRsa) rather than Java: the Java route waited for the Godot main
+        // thread, which is stopped in the background, so a reconnect there could time out.
+        var (modulus, exponent) = key.Components();
+        return ManagedRsa.Encrypt(modulus, exponent, data, padding, FillRandom);
     }
 }

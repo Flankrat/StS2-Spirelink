@@ -192,6 +192,7 @@ internal static partial class Program
             ("graphics performance maths", GraphicsPerformanceMath),
             ("session failures only affect sync when relevant", SessionFailuresOnlyAffectSyncWhenRelevant),
             ("save snapshots keep restorable backups", SaveSnapshotsKeepRestorableBackups),
+            ("managed crypto matches dotnet", ManagedCryptoMatchesDotNet),
             ("stable identity and safe PCK cache hit", StableIdentityAndPckCacheHit),
             ("read-only identity reuses current PCK cache", ReadOnlyIdentityReusesCurrentPckCache),
             ("pre-load save synchronization keeps caller responsive", PreloadSaveSyncKeepsCallerResponsive),

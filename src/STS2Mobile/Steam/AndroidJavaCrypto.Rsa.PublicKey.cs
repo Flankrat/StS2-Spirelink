@@ -66,6 +66,12 @@ public static partial class AndroidJavaCrypto
         internal BridgeArguments ToBridgeArguments()
             => BridgeArguments.From(this);
 
+        // Modulus and exponent, read from the SubjectPublicKeyInfo when that is how the key came.
+        internal (byte[] Modulus, byte[] Exponent) Components()
+            => Modulus != null && Exponent != null
+                ? (Modulus, Exponent)
+                : ManagedRsa.ParseSubjectPublicKeyInfo(SubjectPublicKeyInfo ?? throw new InvalidOperationException("RSA public key is empty"));
+
         private static string Encoded(byte[]? value)
             => value == null ? string.Empty : Convert.ToBase64String(value);
     }

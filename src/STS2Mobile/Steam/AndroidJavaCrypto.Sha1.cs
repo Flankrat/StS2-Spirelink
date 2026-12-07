@@ -7,7 +7,6 @@ namespace STS2Mobile.Steam;
 
 public static partial class AndroidJavaCrypto
 {
-    private const string Sha1Base64BridgeMethod = "sha1Base64";
     private const string Sha1FileBase64BridgeMethod = "sha1FileBase64";
     private static int Sha1TryHashDataBridgeLogged;
 
@@ -16,11 +15,8 @@ public static partial class AndroidJavaCrypto
         if (!OperatingSystem.IsAndroid())
             return SHA1.HashData(source);
 
-        return CallBase64Bridge(
-            "SHA-1",
-            Sha1Base64BridgeMethod,
-            "Android Java SHA-1 bridge returned an empty response",
-            Convert.ToBase64String(source));
+        // Plain C# (ManagedSha1), never waiting on the Godot main thread (see ManagedAes).
+        return ManagedSha1.Hash(source);
     }
 
     public static bool Sha1TryHashData(

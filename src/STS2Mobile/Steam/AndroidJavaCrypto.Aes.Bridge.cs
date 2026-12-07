@@ -5,8 +5,10 @@ namespace STS2Mobile.Steam;
 
 public static partial class AndroidJavaCrypto
 {
-    private const string AesCryptBase64BridgeMethod = "aesCryptBase64";
-
+    // AES on Android, in plain C# (ManagedAes). It used to go through Java via
+    // AndroidBridgeDispatcher, which waits for the Godot main thread; in the background that
+    // thread is stopped, so Steam's heartbeat encryption timed out after 180 s and the unhandled
+    // timeout killed the app (SIGABRT). The name stays for the callers in this class.
     private static byte[] AesCryptAndroid(
         string operation,
         string mode,
@@ -15,29 +17,5 @@ public static partial class AndroidJavaCrypto
         ReadOnlySpan<byte> iv,
         ReadOnlySpan<byte> data
     )
-    {
-        var paddingName = AesPaddingName(paddingMode);
-
-        return CallBase64Bridge(
-            "AES",
-            AesCryptBase64BridgeMethod,
-            "Android Java AES bridge returned an empty response",
-            operation,
-            mode,
-            paddingName,
-            Convert.ToBase64String(key),
-            iv.IsEmpty ? string.Empty : Convert.ToBase64String(iv),
-            Convert.ToBase64String(data)
-        );
-    }
-
-    private static string AesPaddingName(PaddingMode paddingMode)
-    {
-        return paddingMode switch
-        {
-            PaddingMode.None => "None",
-            PaddingMode.PKCS7 => "PKCS7",
-            _ => throw new NotSupportedException($"Unsupported AES padding: {paddingMode}"),
-        };
-    }
+        => ManagedAes.Crypt(operation, mode, paddingMode, key, iv, data);
 }

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
 
@@ -6,7 +7,8 @@ namespace STS2Mobile.Steam;
 
 public static partial class AndroidJavaCrypto
 {
-    private static long fallbackRandomCounter;
+    private static readonly object UrandomLock = new();
+    private static FileStream _urandom;
 
     public static byte[] GetRandomBytes(int count)
     {
@@ -15,41 +17,28 @@ public static partial class AndroidJavaCrypto
         return bytes;
     }
 
+    // Random bytes for Steam session keys and IVs. On Android they come from the kernel's
+    // /dev/urandom, the same source Android's own SecureRandom uses. This used to be a SplitMix64
+    // generator seeded from the clock, thread id and a counter: fast, but predictable, so a
+    // session key (and with it the encrypted Steam connection) could in principle be guessed.
     public static void FillRandom(Span<byte> destination)
     {
-        if (OperatingSystem.IsAndroid())
+        if (!OperatingSystem.IsAndroid())
         {
-            FillFallbackRandom(destination);
+            RandomNumberGenerator.Fill(destination);
             return;
         }
-
-        RandomNumberGenerator.Fill(destination);
-    }
-
-    private static void FillFallbackRandom(Span<byte> destination)
-    {
-        var state =
-            (ulong)DateTime.UtcNow.Ticks
-            ^ ((ulong)Environment.TickCount64 << 1)
-            ^ ((ulong)Environment.CurrentManagedThreadId << 32)
-            ^ (ulong)Interlocked.Increment(ref fallbackRandomCounter);
-
-        var offset = 0;
-        while (offset < destination.Length)
+        lock (UrandomLock)
         {
-            state += 0x9e3779b97f4a7c15UL;
-            var value = SplitMix64(state);
-            for (var i = 0; i < sizeof(ulong) && offset < destination.Length; i++, offset++)
+            _urandom ??= new FileStream("/dev/urandom", FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 0);
+            var filled = 0;
+            while (filled < destination.Length)
             {
-                destination[offset] = (byte)(value >> (i * 8));
+                var read = _urandom.Read(destination[filled..]);
+                if (read <= 0)
+                    throw new CryptographicException("/dev/urandom returned no data.");
+                filled += read;
             }
         }
-    }
-
-    private static ulong SplitMix64(ulong value)
-    {
-        value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9UL;
-        value = (value ^ (value >> 27)) * 0x94d049bb133111ebUL;
-        return value ^ (value >> 31);
     }
 }

@@ -53,7 +53,12 @@
     android:usesCleartextTraffic="true"
     tools:ignore="GoogleAppIndexingWarning"
   >
-    <profileable android:shell="true" android:enabled="true" tools:targetApi="29" />
+    <!-- usesCleartextTraffic stays on: Steam picks http for some content servers (ISP caches and
+         partner CDNs under many host names), and depot chunks and cloud files are checked against
+         Steam's hashes. Code downloads with no hash (Workshop direct URLs) are forced to HTTPS from
+         Steam hosts (SteamWorkshopDownloader.SecureWorkshopUrl).
+         No <profileable shell="true">: it let anyone with USB access profile the release app's
+         memory, which holds the Steam sign-in. -->
 
     <activity
       android:name=".LauncherActivity"

@@ -349,6 +349,17 @@ internal static class SelectedBranchRecovery
                 SearchOption.TopDirectoryOnly
             ).ToArray())
             {
+                // A temp file written in the last minute is most likely still being written by its
+                // owner (half a JSON reads as "invalid"); leave it for a later cleanup.
+                try
+                {
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(candidate) < TimeSpan.FromMinutes(1))
+                        continue;
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
                 DeleteEvidenceWhenOwnedOrInvalid(candidate, readOwner);
             }
         }
@@ -366,10 +377,16 @@ internal static class SelectedBranchRecovery
             {
                 owner = readOwner(path);
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Could not be read right now (locked, storage busy): that says nothing about
+                // whose it is, and it may be another branch's. Keep it; a later pass decides.
+                return;
+            }
             catch
             {
-                // An unreadable derived marker cannot safely authorize any
-                // branch and is therefore invalid evidence, not foreign state.
+                // Read but not understood (broken JSON, no branch line): an unreadable derived
+                // marker cannot safely authorize any branch and is invalid evidence.
             }
 
             if (owner == null

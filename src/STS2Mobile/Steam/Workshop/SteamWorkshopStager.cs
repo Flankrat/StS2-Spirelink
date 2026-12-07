@@ -409,7 +409,7 @@ internal sealed class SteamWorkshopStager
         if (!fullDirectory.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
             fullDirectory += Path.DirectorySeparatorChar;
 
-        return fullPath.StartsWith(fullDirectory, StringComparison.OrdinalIgnoreCase);
+        return fullPath.StartsWith(fullDirectory, SteamWorkshopDownloader.PathComparison);
     }
 
     private static void CopyDirectory(string sourceDirectory, string targetDirectory)

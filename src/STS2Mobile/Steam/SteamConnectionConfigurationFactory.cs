@@ -17,11 +17,12 @@ internal static partial class SteamConnectionConfigurationFactory
                 StringComparison.Ordinal
             );
     private static readonly Regex SensitiveJsonValueRegex = new Regex(
-        "\"(?<key>password|passwd|refresh[_-]?token|access[_-]?token|login[_-]?key|steamLoginSecure|sessionid|shared[_-]?secret|identity[_-]?secret|guard[_-]?code|twofactorcode|authorization)\"\\s*:\\s*\"[^\"]*\"",
+        // token, guard_data (Steam Guard's remembered-device secret) and cookies were missing.
+        "\"(?<key>password|passwd|token|refresh[_-]?token|access[_-]?token|login[_-]?key|steamLoginSecure|sessionid|shared[_-]?secret|identity[_-]?secret|guard[_-]?code|guard[_-]?data|twofactorcode|authorization|cookie|set-cookie)\"\\s*:\\s*\"[^\"]*\"",
         RegexOptions.IgnoreCase
     );
     private static readonly Regex SensitiveKeyValueRegex = new Regex(
-        "\\b(?<key>password|passwd|refresh[_-]?token|access[_-]?token|login[_-]?key|steamLoginSecure|sessionid|shared[_-]?secret|identity[_-]?secret|guard[_-]?code|twofactorcode|authorization)\\b\\s*[:=]\\s*['\"]?[^'\"\\s,;&]+",
+        "\\b(?<key>password|passwd|token|refresh[_-]?token|access[_-]?token|login[_-]?key|steamLoginSecure|sessionid|shared[_-]?secret|identity[_-]?secret|guard[_-]?code|guard[_-]?data|twofactorcode|authorization|cookie|set-cookie)\\b\\s*[:=]\\s*['\"]?[^'\"\\s,;&]+",
         RegexOptions.IgnoreCase
     );
     private static readonly Regex BearerTokenRegex = new Regex(
@@ -107,6 +108,12 @@ internal static partial class SteamConnectionConfigurationFactory
             sanitized,
             match => $"{match.Groups["key"].Value}=<redacted>"
         );
-        return BearerTokenRegex.Replace(sanitized, "Bearer <redacted>");
+        sanitized = BearerTokenRegex.Replace(sanitized, "Bearer <redacted>");
+        // Steam's refresh/access tokens are JWTs; catch them even without a key in front.
+        return JwtRegex.Replace(sanitized, "<redacted token>");
     }
+
+    private static readonly Regex JwtRegex = new Regex(
+        "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\b"
+    );
 }

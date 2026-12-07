@@ -21,15 +21,18 @@ public final class DownloadKeepAliveService extends Service {
 	// The notification to show when the service starts; set by start() just before starting.
 	private static volatile Notification pendingNotification;
 	private static volatile boolean running;
+	// Set by stop() until onDestroy: "running" is still true then, but the service is going away,
+	// so a start() in that gap must really start it again instead of trusting "running".
+	private static volatile boolean stopping;
 
 	static boolean isRunning() {
-		return running;
+		return running && !stopping;
 	}
 
 	/** Starts the service if needed. Returns false when Android refused, so the caller can fall back. */
 	static boolean start(Context context, Notification notification) {
 		pendingNotification = notification;
-		if (running) {
+		if (running && !stopping) {
 			return true;
 		}
 		try {
@@ -52,6 +55,7 @@ public final class DownloadKeepAliveService extends Service {
 		if (!running) {
 			return;
 		}
+		stopping = true;
 		try {
 			context.stopService(new Intent(context, DownloadKeepAliveService.class));
 		} catch (RuntimeException e) {
@@ -76,6 +80,7 @@ public final class DownloadKeepAliveService extends Service {
 				startForeground(DownloadNotifier.PROGRESS_ID, notification);
 			}
 			running = true;
+			stopping = false;
 			Log.i(TAG, "Download keep-alive service started");
 			if (nothingToDo) {
 				stopSelf();
@@ -98,6 +103,7 @@ public final class DownloadKeepAliveService extends Service {
 	@Override
 	public void onDestroy() {
 		running = false;
+		stopping = false;
 		Log.i(TAG, "Download keep-alive service stopped");
 		super.onDestroy();
 	}

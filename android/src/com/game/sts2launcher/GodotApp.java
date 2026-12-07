@@ -1253,8 +1253,10 @@ public class GodotApp extends GodotActivity {
 			launcherImeController.onResume();
 		}
 		recordAppLifecycleEvent("activity onResume");
-		// On screen again: the engine's own frames flush the shader queue from here on.
+		// On screen again: the engine's own frames flush the shader queue from here on. The queued
+		// tick is removed too, so a quick pause/resume can't leave two tick loops running.
 		backgroundPumpActive = false;
+		backgroundPumpHandler.removeCallbacks(backgroundPumpTick);
 		// Android may reset the display mode while the app was away.
 		if (targetFrameRate > 0) RefreshRateController.apply(this, targetFrameRate);
 	}
@@ -1313,6 +1315,7 @@ public class GodotApp extends GodotActivity {
 		}
 		backgroundPumpActive = true;
 		Log.i(TAG, "Background shader pump started");
+		backgroundPumpHandler.removeCallbacks(backgroundPumpTick); // one loop only
 		backgroundPumpHandler.post(backgroundPumpTick);
 	}
 
@@ -1390,6 +1393,11 @@ public class GodotApp extends GodotActivity {
 			Log.i(TAG, "WiFi MulticastLock released");
 		}
 		closeFmodAndroid();
+		// The pump's ticks and the static instance would otherwise keep this destroyed activity
+		// (and its whole view tree) in memory.
+		backgroundPumpActive = false;
+		backgroundPumpHandler.removeCallbacksAndMessages(null);
+		if (instance == this) instance = null;
 		super.onDestroy();
 	}
 
@@ -1827,6 +1835,15 @@ public class GodotApp extends GodotActivity {
 				Log.w(TAG, "Diagnostics file does not exist for sharing: " + path);
 				return false;
 			}
+			// Only diagnostics reports (.txt in the external "diagnostics" folder), never another
+			// app file, even if a bug passed a different path in.
+			File external = getExternalFilesDir(null);
+			File diagnostics = external == null ? null : new File(external, "diagnostics").getCanonicalFile();
+			File parent = file.getCanonicalFile().getParentFile();
+			if (diagnostics == null || !diagnostics.equals(parent) || !file.getName().endsWith(".txt")) {
+				Log.w(TAG, "Refused to share a file outside the diagnostics folder");
+				return false;
+			}
 
 			Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
 			Intent intent = new Intent(Intent.ACTION_SEND);
@@ -1872,20 +1889,28 @@ public class GodotApp extends GodotActivity {
 				"DEBUG:E",
 				"*:S"
 			};
-			process = Runtime.getRuntime().exec(command);
+			// stderr merged into stdout: reading the two pipes one after the other could block for
+			// good if logcat filled the unread one. A watchdog ends a logcat that never finishes.
+			process = new ProcessBuilder(command).redirectErrorStream(true).start();
+			final Process running = process;
+			Thread watchdog = new Thread(() -> {
+				try {
+					Thread.sleep(10_000L);
+					running.destroy();
+				} catch (InterruptedException ignored) {
+					// finished in time
+				}
+			}, "STS2-logcat-watchdog");
+			watchdog.setDaemon(true);
+			watchdog.start();
 
 			try (BufferedReader reader = new BufferedReader(new java.io.InputStreamReader(process.getInputStream()))) {
 				String line;
 				while ((line = reader.readLine()) != null) {
 					output.append(line).append('\n');
 				}
-			}
-
-			try (BufferedReader reader = new BufferedReader(new java.io.InputStreamReader(process.getErrorStream()))) {
-				String line;
-				while ((line = reader.readLine()) != null) {
-					output.append("[stderr] ").append(line).append('\n');
-				}
+			} finally {
+				watchdog.interrupt();
 			}
 
 			int exitCode = process.waitFor();
@@ -2905,9 +2930,28 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
+	// At most 32 requests at once (downloads use far fewer); more wait in the queue instead of
+	// each starting a new thread. Idle threads end after 30 s.
+	private static final int MAX_HTTP_BRIDGE_THREADS = 32;
+	private final java.util.concurrent.ThreadPoolExecutor httpBridgeExecutor = createHttpBridgeExecutor();
+
+	private static java.util.concurrent.ThreadPoolExecutor createHttpBridgeExecutor() {
+		java.util.concurrent.atomic.AtomicInteger threadIds = new java.util.concurrent.atomic.AtomicInteger();
+		java.util.concurrent.ThreadPoolExecutor executor = new java.util.concurrent.ThreadPoolExecutor(
+			MAX_HTTP_BRIDGE_THREADS, MAX_HTTP_BRIDGE_THREADS, 30L, java.util.concurrent.TimeUnit.SECONDS,
+			new java.util.concurrent.LinkedBlockingQueue<>(),
+			runnable -> {
+				Thread thread = new Thread(runnable, "STS2-http-bridge-" + threadIds.incrementAndGet());
+				thread.setDaemon(true);
+				return thread;
+			});
+		executor.allowCoreThreadTimeOut(true);
+		return executor;
+	}
+
 	public String httpRequestAsyncStart(String method, String urlString, String headersJson, String bodyBase64, int timeoutMs) {
 		final String requestId = Integer.toString(httpRequestIds.incrementAndGet());
-		Thread worker = new Thread(() -> {
+		httpBridgeExecutor.execute(() -> {
 			String response;
 			try {
 				response = performHttpRequest(method, urlString, headersJson, bodyBase64, timeoutMs);
@@ -2915,14 +2959,14 @@ public class GodotApp extends GodotActivity {
 				Log.e(TAG, "Async HTTP bridge request failed unexpectedly: " + method + " " + sanitizeUrlForLog(urlString), t);
 				response = "{\"error\":\"HTTP bridge request failed unexpectedly\"}";
 			}
-			if (canceledHttpRequests.remove(requestId) != null) {
-				return;
-			}
 			cleanupAsyncHttpResponses();
 			httpRequestResponses.put(requestId, new AsyncHttpResponse(response));
-		}, "STS2-http-bridge-" + requestId);
-		worker.setDaemon(true);
-		worker.start();
+			// Checked after storing: a cancel that came in meanwhile then still finds and drops it
+			// (cancel marks first and removes second, so one of the two always sees the other).
+			if (canceledHttpRequests.remove(requestId) != null) {
+				discardAsyncHttpResponse(httpRequestResponses.remove(requestId));
+			}
+		});
 		return requestId;
 	}
 
@@ -2933,9 +2977,28 @@ public class GodotApp extends GodotActivity {
 	}
 
 	public void httpRequestAsyncCancel(String requestId) {
-		httpRequestResponses.remove(requestId);
 		cleanupCanceledHttpRequests();
 		canceledHttpRequests.put(requestId, System.currentTimeMillis());
+		AsyncHttpResponse stored = httpRequestResponses.remove(requestId);
+		if (stored != null) {
+			canceledHttpRequests.remove(requestId); // already finished: nothing left to cancel
+			discardAsyncHttpResponse(stored);
+		}
+	}
+
+	// A response nobody will read: delete its downloaded body file, if it has one.
+	private static void discardAsyncHttpResponse(AsyncHttpResponse response) {
+		if (response == null || response.body == null || !response.body.contains("\"bodyFile\"")) {
+			return;
+		}
+		try {
+			String path = new JSONObject(response.body).optString("bodyFile", "");
+			if (!path.isEmpty() && !new File(path).delete()) {
+				Log.w(TAG, "Could not delete an unread HTTP response file");
+			}
+		} catch (Exception e) {
+			Log.w(TAG, "Could not read an unread HTTP response to delete its file", e);
+		}
 	}
 
 	private void cleanupCanceledHttpRequests() {
@@ -2957,7 +3020,9 @@ public class GodotApp extends GodotActivity {
 			if (response == null) {
 				httpRequestResponses.remove(entry.getKey());
 			} else if (response.completedAt < cutoff) {
-				httpRequestResponses.remove(entry.getKey(), response);
+				if (httpRequestResponses.remove(entry.getKey(), response)) {
+					discardAsyncHttpResponse(response);
+				}
 			}
 		}
 	}
@@ -2990,7 +3055,14 @@ public class GodotApp extends GodotActivity {
 		worker.start();
 
 		try {
-			completed.await();
+			// Bounded: this blocks the main thread, and Android shows "app not responding" after
+			// 5 s of that. The request's own connect/read timeouts apply per step, so a slow body
+			// could otherwise hold the main thread far longer.
+			long waitMs = Math.max(1000L, Math.min(timeoutMs, 4000));
+			if (!completed.await(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+				Log.w(TAG, "HTTP bridge request on the main thread took too long; giving up: " + method + " " + sanitizeUrlForLog(urlString));
+				return "{\"error\":\"HTTP bridge request timed out on the main thread\"}";
+			}
 			return result.get();
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -3002,6 +3074,11 @@ public class GodotApp extends GodotActivity {
 		HttpURLConnection connection = null;
 		try {
 			URL url = new URL(urlString);
+			// Web requests only: file:, jar: and other schemes have no business here.
+			String protocol = url.getProtocol();
+			if (!"https".equalsIgnoreCase(protocol) && !"http".equalsIgnoreCase(protocol)) {
+				throw new IOException("Only http and https requests are allowed, not " + protocol);
+			}
 			connection = (HttpURLConnection) url.openConnection();
 			connection.setRequestMethod(method);
 			connection.setConnectTimeout(timeoutMs);

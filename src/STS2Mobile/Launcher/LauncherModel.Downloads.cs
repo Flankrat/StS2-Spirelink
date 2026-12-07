@@ -26,7 +26,7 @@ internal partial class LauncherModel
     private bool DownloadIsRunning => _downloadLifetime.IsRunning;
     internal bool SelectedVersionOperationIsRunning => DownloadIsRunning;
     internal bool CanPauseDownload => _downloadLifetime.CanPause;
-    internal Task PauseDownloadAsync()
+    internal Task<bool> PauseDownloadAsync()
     {
         lock (_downloadSync) return _downloadLifetime.PauseAsync();
     }

@@ -91,7 +91,19 @@ internal static class BackgroundWorkThread
         internal void RunUntilComplete()
         {
             foreach (var (callback, state) in _queue.GetConsumingEnumerable())
-                callback(state);
+            {
+                // An exception escaping a thread ends the whole app on Android. Awaited work
+                // keeps its exceptions in its Task, but anything else posted here (an async void,
+                // a plain callback) would throw right through; log it and keep the queue going.
+                try
+                {
+                    callback(state);
+                }
+                catch (Exception ex)
+                {
+                    STS2Mobile.PatchHelper.Log($"[Launcher] Background work callback failed: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
         }
     }
 }

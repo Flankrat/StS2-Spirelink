@@ -25,7 +25,9 @@ public final class FMOD {
 
 	public static void init(Context context) {
 		FMOD.context = context == null ? null : context.getApplicationContext();
-		nativeInit(context);
+		// The native side keeps what it gets: the application context, never an Activity that
+		// could be destroyed and recreated while FMOD still holds it.
+		nativeInit(FMOD.context);
 		initialized = true;
 	}
 

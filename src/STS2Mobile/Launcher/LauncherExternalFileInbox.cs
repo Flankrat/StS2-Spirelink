@@ -32,26 +32,41 @@ internal static class LauncherExternalFileInbox
 
         try
         {
-            var content = read(path);
-            TryDeleteConsumedFile(path, failureMessage);
-            return content;
+            return read(path);
         }
         catch (Exception ex)
         {
             PatchHelper.Log($"{failureMessage}: {ex.Message}");
             return null;
         }
+        finally
+        {
+            // Always, even when reading failed: these files can hold a Steam password, and a
+            // copy left in storage that a USB connection can reach is the risk.
+            RemoveConsumedFile(path, failureMessage);
+        }
     }
 
-    private static void TryDeleteConsumedFile(string path, string failureMessage)
+    // Deletes the file; if that fails, at least empties it so no secret stays on disk.
+    private static void RemoveConsumedFile(string path, string failureMessage)
     {
         try
         {
             File.Delete(path);
+            return;
         }
         catch (Exception ex)
         {
             PatchHelper.Log($"{failureMessage}; consumed file but could not delete it: {ex.Message}");
+        }
+        try
+        {
+            File.WriteAllText(path, string.Empty);
+            PatchHelper.Log($"{failureMessage}; emptied the consumed file instead");
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"{failureMessage}; could not empty the consumed file either: {ex.Message}");
         }
     }
 

@@ -16,6 +16,8 @@ internal static partial class LauncherDiagnostics
         internal Snapshot(string dataDir, string accountName, bool hasSavedCredentials, LauncherLaunchReadiness launchReadiness, string sessionState, string failReason)
         {
             _state = new LauncherStateReport(dataDir, accountName, hasSavedCredentials, launchReadiness, sessionState, failReason);
+            if (!string.IsNullOrWhiteSpace(accountName))
+                _lastAccountName = accountName;
         }
 
         private readonly LauncherStateReport _state;
@@ -49,8 +51,8 @@ internal static partial class LauncherDiagnostics
             internal static ErrorReportDefinition RawLog(string dataDir) => new("=== RAW ERROR LOG ===", LauncherStateDetail.Detailed, sb => AppendRawErrorDiagnostics(sb, dataDir), "=== END RAW ERROR LOG ===");
         }
 
-        internal string BuildDiagnosticsSummary() => BuildErrorReport(ErrorReportDefinition.Summary(_state.DataDir));
-        internal string BuildRawErrorLog() => BuildErrorReport(ErrorReportDefinition.RawLog(_state.DataDir));
+        internal string BuildDiagnosticsSummary() => Redacted(BuildErrorReport(ErrorReportDefinition.Summary(_state.DataDir)), _state.DataDir);
+        internal string BuildRawErrorLog() => Redacted(BuildErrorReport(ErrorReportDefinition.RawLog(_state.DataDir)), _state.DataDir);
         // Saves the raw launcher log as a file; a clipboard paste gets cut off by chat apps, a file does not.
         internal string WriteRawErrorLog() => WriteTimestampedReport(LauncherLogFilePrefix, _state.DataDir, LauncherLogSharingWarning + BuildRawErrorLog());
         private void AppendLauncherState(StringBuilder sb, LauncherStateDetail detail) => _state.AppendTo(sb, detail);
@@ -378,7 +380,7 @@ internal static partial class LauncherDiagnostics
 
     private const string StartupRecoveryDiagnosticsTitle = "STS2 startup recovery diagnostics";
     internal static string WriteStartupRecoveryDiagnosticsReport(string dataDir) => StartupRecoveryDiagnostics(dataDir).Write("sts2-startup-recovery-diagnostics", dataDir);
-    internal static string BuildStartupRecoveryDiagnosticsText(string dataDir) => StartupRecoveryDiagnostics(dataDir).Build();
+    internal static string BuildStartupRecoveryDiagnosticsText(string dataDir) => Redacted(StartupRecoveryDiagnostics(dataDir).Build(), dataDir);
     // File name prefix and header shared by every exported launcher log.
     private const string LauncherLogFilePrefix = "sts2-spirelink-launcher-log";
     private const string LauncherLogSharingWarning = "Public sharing warning: review and redact this launcher log before posting publicly.\nIt may include account names, local paths, device details, launcher state, and log excerpts.\n\n";
@@ -420,8 +422,19 @@ internal static partial class LauncherDiagnostics
         internal string Write(string fileNamePrefix, string fallbackDirectory) => WriteTimestampedReport(fileNamePrefix, fallbackDirectory, Build());
     }
 
+    // The signed-in account's name, for redacting reports made where no launcher state exists
+    // (startup recovery). Set by every Snapshot.
+    private static volatile string _lastAccountName;
+
+    // Everything a report or log carries out of the app passes through here first: data paths,
+    // credential lines, emails, Steam IDs, user and account names (LauncherReportRedaction).
+    private static string Redacted(string text, string dataDir)
+        => Reporting.LauncherReportRedaction.Redact(text, _lastAccountName, dataDir);
+
+    // Every caller passes the app data folder as fallbackDirectory, so it doubles as what to hide.
     private static string WriteTimestampedReport(string fileNamePrefix, string fallbackDirectory, string text)
     {
+        text = Redacted(text, fallbackDirectory);
         var fileName = $"{fileNamePrefix}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.txt";
         var targetPath = TryGetExternalDiagnosticsPath(fileName) ?? Path.Combine(fallbackDirectory, fileName);
         var parent = Path.GetDirectoryName(targetPath);

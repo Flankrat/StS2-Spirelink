@@ -29,6 +29,14 @@ internal sealed class LauncherBranchSwitchCoordinator
         var previous = LauncherPreferences.ReadGameBranch();
         if (string.Equals(previous, branch, System.StringComparison.OrdinalIgnoreCase))
             return;
+        // A download or repair works on the saved branch; switching under it would report its
+        // results (and failures) against the wrong version.
+        if (_model.SelectedVersionOperationIsRunning)
+        {
+            _view.SetGameBranch(previous);
+            _view.ShowMessage("Wait for the current download or repair to finish (or pause it) before switching the game version.");
+            return;
+        }
 
         _view.ShowConfirmation(
             BranchSwitchConfirmationMessage(previous, branch),
@@ -69,6 +77,13 @@ internal sealed class LauncherBranchSwitchCoordinator
 
     private void ApplyGameBranchChanged(string previousBranch, string branch)
     {
+        // Checked again: a download may have started while the confirmation was open.
+        if (_model.SelectedVersionOperationIsRunning)
+        {
+            _view.SetGameBranch(previousBranch);
+            _view.ShowMessage("A download started in the meantime. Switch the game version when it has finished.");
+            return;
+        }
         LauncherPreferences.SaveGameBranch(branch);
         GameBranchApplied?.Invoke();
         LauncherLaunchReadinessCache.Clear($"branch changed from {previousBranch} to {branch}");

@@ -406,7 +406,48 @@ internal sealed class SteamWorkshopDownloader : IDisposable
         if (!fullDirectory.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
             fullDirectory += Path.DirectorySeparatorChar;
 
-        return fullPath.StartsWith(fullDirectory, StringComparison.OrdinalIgnoreCase);
+        return fullPath.StartsWith(fullDirectory, PathComparison);
+    }
+
+    // Containment checks compare paths the way the file system does: exactly on Android/Linux
+    // (case-sensitive, so "Mods" and "mods" are different folders), ignoring case only on Windows.
+    internal static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    // Steam hosts that serve Workshop files. A direct-URL download has no hash to check against
+    // (Steam's item details carry only a size), and what it brings is code that will run, so the
+    // only protection against a tampered file is where it comes from and how: an allowed Steam
+    // host, always over HTTPS. Steam sends some of these URLs as http://; the same hosts serve
+    // HTTPS, so the URL is upgraded rather than refused.
+    private static readonly string[] WorkshopHostSuffixes =
+    {
+        ".steamusercontent.com",
+        ".steamcontent.com",
+        ".steampowered.com",
+        ".steamstatic.com",
+        "steamusercontent-a.akamaihd.net",
+    };
+
+    internal static string SecureWorkshopUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            throw new InvalidOperationException("Workshop download URL is not a web address");
+        var host = uri.Host.ToLowerInvariant();
+        var allowed = false;
+        foreach (var suffix in WorkshopHostSuffixes)
+        {
+            // ".x.com" matches x.com and its subdomains; a full host name must match exactly.
+            allowed |= suffix.StartsWith('.')
+                ? host == suffix[1..] || host.EndsWith(suffix, StringComparison.Ordinal)
+                : host == suffix;
+        }
+        if (!allowed)
+            throw new InvalidOperationException($"Workshop download refused: {host} is not a Steam host");
+        if (uri.Scheme == Uri.UriSchemeHttps)
+            return uri.AbsoluteUri;
+        var secure = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 };
+        return secure.Uri.AbsoluteUri;
     }
 
     private async Task<string> DownloadToTempFileAsync(
@@ -418,6 +459,7 @@ internal sealed class SteamWorkshopDownloader : IDisposable
     {
         if (string.IsNullOrWhiteSpace(url))
             throw new InvalidOperationException("Workshop download URL is missing");
+        url = SecureWorkshopUrl(url);
 
         if (expectedSize > MaxWorkshopDownloadBytes)
             throw new InvalidOperationException(
@@ -554,7 +596,7 @@ internal sealed class SteamWorkshopDownloader : IDisposable
                 continue;
 
             var destination = Path.GetFullPath(Path.Combine(root, entry.FullName));
-            if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            if (!destination.StartsWith(root, PathComparison))
                 throw new InvalidOperationException($"Unsafe Workshop zip entry: {entry.FullName}");
 
             if (string.IsNullOrEmpty(entry.Name))

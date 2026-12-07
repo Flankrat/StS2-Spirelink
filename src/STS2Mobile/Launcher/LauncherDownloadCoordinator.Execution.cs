@@ -28,6 +28,15 @@ internal sealed partial class LauncherDownloadCoordinator
             automaticRepair: () =>
             {
                 started = true;
+                // Another download or repair is running (it has no repair continuation): this
+                // repair would be refused by the model, and its continuation (often the launch)
+                // would run when that other operation ends. Say so and leave things as they are.
+                if (_automaticRepairContinuation == null && _model.SelectedVersionOperationIsRunning)
+                {
+                    PatchHelper.Log("[Launcher] Automatic repair not started: another file operation is running");
+                    _view.SetStatus("Wait for the current download to finish, then try again.", LauncherStatusSeverity.Warning);
+                    return;
+                }
                 DownloadViewUpdate.AutomaticRepairStarted().Apply(_view, _launch);
                 if (_automaticRepairContinuation != null
                     && _model.SelectedVersionOperationIsRunning)
@@ -180,9 +189,20 @@ internal sealed partial class LauncherDownloadCoordinator
         _view.SetStatus("Pausing download. Finishing active requests…", LauncherStatusSeverity.Working);
         try
         {
-            await _model.PauseDownloadAsync();
-            // The download has stopped by the player's choice: swap the progress notification for a "paused" one.
-            DownloadNotification.Paused();
+            if (await _model.PauseDownloadAsync())
+            {
+                // The download has stopped by the player's choice: swap the progress notification for a "paused" one.
+                DownloadNotification.Paused();
+            }
+            else
+            {
+                // Nothing was paused (it had just finished, or is in the local repair step, which
+                // can't be paused). Leave its own notification alone and give the button back.
+                PatchHelper.Log("[Launcher] Pause had nothing to pause; the download continues or has finished");
+                _view.SetDownloadPauseAvailable(_model.CanPauseDownload);
+                if (_model.SelectedVersionOperationIsRunning)
+                    _view.SetStatus("This step can't be paused. The download continues.", LauncherStatusSeverity.Working);
+            }
         }
         catch (Exception error)
         {

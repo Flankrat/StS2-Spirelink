@@ -104,7 +104,8 @@ internal sealed partial class SteamAuth
 
     // The credential sign-in currently in progress, so a typed code can be sent to it while
     // SteamKit is waiting for approval in the Steam app.
-    private CredentialsAuthSession _activeCredentialSession;
+    // Written by the sign-in flow, read by the code-entry loop on other threads: volatile.
+    private volatile CredentialsAuthSession _activeCredentialSession;
 
     // Steam asks this when the account can approve sign-ins in the Steam mobile app.
     // Answering true makes SteamKit wait (poll) for that approval. The code box is still
@@ -121,7 +122,9 @@ internal sealed partial class SteamAuth
 
     // Shows the code prompt while app approval is pending and sends any typed code to the
     // same sign-in. Ends when a code is accepted, or when the prompt is cancelled because
-    // the sign-in finished (approved in the app), failed or was abandoned.
+    // the sign-in finished (approved in the app), failed or was abandoned. The loop re-reads
+    // _activeCredentialSession (volatile) after every wait, so a sign-in that ended elsewhere
+    // stops it.
     private async Task OfferCodeEntryDuringAppApprovalAsync(CredentialsAuthSession session)
     {
         var previousCodeWasIncorrect = false;

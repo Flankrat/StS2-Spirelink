@@ -183,12 +183,25 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
 
             foreach (var file in result.files)
             {
+                // One name we refuse (absolute, "..", a drive letter) must not stop the whole
+                // sync: skip that file. It can't match any local save, whose paths are always
+                // relative, so nothing is overwritten or uploaded in its place.
+                string path;
+                try
+                {
+                    path = CanonicalizePath(file.filename);
+                }
+                catch (Exception ex) when (ex is IOException or ArgumentException)
+                {
+                    PatchHelper.Log($"[Cloud] Skipped a Steam Cloud file with an unsafe name: {ex.Message}");
+                    continue;
+                }
                 var contentHash = file.file_sha ?? string.Empty;
                 if (!string.IsNullOrWhiteSpace(contentHash))
                     filesWithHashes++;
                 files.Add(
                     new RemoteFile(
-                        CanonicalizePath(file.filename),
+                        path,
                         file.file_size,
                         UnixTimestamp(file.timestamp),
                         contentHash
@@ -249,6 +262,8 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
         cancellationToken.ThrowIfCancellationRequested();
         if (result.appid != SteamGameApp.AppId)
             throw new InvalidOperationException($"Cloud download failed for {path}");
+        if (result.file_size > MaxCloudFileBytes || result.raw_file_size > MaxCloudFileBytes)
+            throw new InvalidDataException($"Cloud file {path} is larger than any save file ({result.raw_file_size} bytes)");
         if (string.IsNullOrWhiteSpace(result.url_host))
         {
             if (result.file_size == 0 && result.raw_file_size == 0)
@@ -267,6 +282,8 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
             request.Headers.TryAddWithoutValidation(header.name, header.value);
         var bytes = await ReadHttpBytesAsync(request, cancellationToken)
             .ConfigureAwait(false);
+        if (bytes.LongLength > MaxCloudFileBytes)
+            throw new InvalidDataException($"Cloud download for {path} was larger than any save file ({bytes.LongLength} bytes)");
 
         if (ShouldDecompress(result, bytes, expectedRawSize))
             bytes = Decompress(bytes);
@@ -542,9 +559,20 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
 
         using var stream = archive.Entries[0].Open();
         using var output = new MemoryStream();
-        stream.CopyTo(output);
+        // Bounded: a tiny ZIP can claim to unpack to gigabytes (a "zip bomb"); stop at the cap.
+        var buffer = new byte[81920];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (output.Length + read > MaxCloudFileBytes)
+                throw new InvalidDataException("Cloud ZIP archive unpacks to more than any save file");
+            output.Write(buffer, 0, read);
+        }
         return output.ToArray();
     }
+
+    // Far above any StS2 save (a few hundred KB at most), far below what would strain the phone.
+    private const long MaxCloudFileBytes = 64L * 1024 * 1024;
 
     private static bool ShouldDecompress(
         CCloud_ClientFileDownload_Response response,

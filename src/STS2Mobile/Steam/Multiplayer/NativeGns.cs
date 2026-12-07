@@ -115,54 +115,102 @@ internal sealed class NativeGns : IDisposable
             relay?.RelayOnly == true ? 1 : 0, error, error.Length), error);
     }
 
+    // The connection calls below all go through Gate, and do nothing once the context is closed.
+    // Why: the C wrapper only locks its signal/event queues; its connection fields (conn, the
+    // pending message) are also changed by Valve's callbacks during sts_gns_pump, and
+    // sts_gns_close frees the whole context. The game thread, the background pump and the close
+    // can call in from different threads, so they are serialised here instead (this class is the
+    // wrapper's only caller), which also protects the shared buffers below. Uncontended locks
+    // cost well under a microsecond.
+
     // Whether the live connection is direct or through the relay (RouteNone until connected).
-    internal int Route() => sts_gns_route();
+    internal int Route()
+    {
+        lock (Gate)
+            return _owns ? sts_gns_route() : RouteNone;
+    }
 
     internal void Connect(ulong peer)
     {
         var error = new byte[1024];
-        if (sts_gns_connect(peer, error, error.Length) == 0)
-            throw new InvalidOperationException(Text(error));
+        lock (Gate)
+        {
+            if (!_owns || sts_gns_connect(peer, error, error.Length) == 0)
+                throw new InvalidOperationException(_owns ? Text(error) : "The connection is closed.");
+        }
     }
 
-    internal void Pump() => sts_gns_pump();
+    internal void Pump()
+    {
+        lock (Gate)
+            if (_owns)
+                sts_gns_pump();
+    }
 
     // Signals carry ICE candidates and handshakes between the two peers, through Steam.
-    internal bool InputSignal(byte[] bytes) => sts_gns_input_signal(bytes, bytes.Length) != 0;
+    internal bool InputSignal(byte[] bytes)
+    {
+        lock (Gate)
+            return _owns && sts_gns_input_signal(bytes, bytes.Length) != 0;
+    }
 
     internal (ulong Peer, byte[] Bytes)? PollSignal()
     {
-        var size = sts_gns_poll_signal(out var peer, _signalBuffer, _signalBuffer.Length);
-        if (size < 0)
-            throw new InvalidDataException("A native signal was larger than allowed.");
-        return size == 0 ? null : (peer, _signalBuffer[..size]);
+        lock (Gate)
+        {
+            if (!_owns)
+                return null;
+            var size = sts_gns_poll_signal(out var peer, _signalBuffer, _signalBuffer.Length);
+            if (size < 0)
+                throw new InvalidDataException("A native signal was larger than allowed.");
+            return size == 0 ? null : (peer, _signalBuffer[..size]);
+        }
     }
 
     internal (int State, int Reason, string Detail)? PollEvent()
     {
-        var available = sts_gns_poll_event(out var state, out var reason, _eventBuffer, _eventBuffer.Length);
-        return available == 0 ? null : (state, reason, Text(_eventBuffer));
+        lock (Gate)
+        {
+            if (!_owns)
+                return null;
+            var available = sts_gns_poll_event(out var state, out var reason, _eventBuffer, _eventBuffer.Length);
+            return available == 0 ? null : (state, reason, Text(_eventBuffer));
+        }
     }
 
     internal (byte[] Bytes, int Flags, int Channel)? Receive()
     {
-        var size = sts_gns_receive(_receiveBuffer, _receiveBuffer.Length, out var flags, out var channel);
-        if (size == -1)
-            throw new IOException("The connection cannot receive messages.");
-        if (size < 0)
-            throw new InvalidDataException("A game message was larger than allowed.");
-        return size == 0 ? null : (_receiveBuffer[..size], flags, channel);
+        lock (Gate)
+        {
+            if (!_owns)
+                throw new IOException("The connection is closed.");
+            var size = sts_gns_receive(_receiveBuffer, _receiveBuffer.Length, out var flags, out var channel);
+            if (size == -1)
+                throw new IOException("The connection cannot receive messages.");
+            if (size < 0)
+                throw new InvalidDataException("A game message was larger than allowed.");
+            return size == 0 ? null : (_receiveBuffer[..size], flags, channel);
+        }
     }
 
     internal void Send(byte[] bytes, int flags)
     {
-        var result = sts_gns_send(bytes, bytes.Length, flags);
-        if (result != 1)
-            throw new IOException("Sending to the host failed (" + result + ").");
+        lock (Gate)
+        {
+            if (!_owns)
+                throw new IOException("The connection is closed.");
+            var result = sts_gns_send(bytes, bytes.Length, flags);
+            if (result != 1)
+                throw new IOException("Sending to the host failed (" + result + ").");
+        }
     }
 
     // Starts closing but keeps the context, so close/ack signals can still be forwarded.
-    internal bool BeginClose() => sts_gns_begin_close() != 0;
+    internal bool BeginClose()
+    {
+        lock (Gate)
+            return _owns && sts_gns_begin_close() != 0;
+    }
 
     public void Dispose()
     {

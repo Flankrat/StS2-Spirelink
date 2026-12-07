@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only what Spirelink shares: diagnostics reports (GodotApp.shareTextFile) and the downloaded
+     launcher update, which lives in the cache folder (AndroidLauncherUpdater). Private data,
+     including saves and the encrypted Steam login, is not reachable through this provider. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-  <files-path name="files" path="." />
+  <external-files-path name="diagnostics" path="diagnostics/" />
   <cache-path name="cache" path="." />
-  <external-files-path name="external_files" path="." />
 </paths>

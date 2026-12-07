@@ -328,9 +328,12 @@ internal sealed partial class LauncherController
         return Volatile.Read(ref _saveSyncTask);
     }
 
+    // Takes this operation's cancellation source before clearing the running flag: the moment the
+    // flag is 0 a new sync may start and store its own source, which must not be disposed here.
     private void ReleaseSaveSyncOperation()
     {
+        var cancellation = Interlocked.Exchange(ref _saveSyncCancellation, null);
         Interlocked.Exchange(ref _saveSyncRunning, 0);
-        Interlocked.Exchange(ref _saveSyncCancellation, null)?.Dispose();
+        cancellation?.Dispose();
     }
 }

@@ -20,6 +20,18 @@ internal static class LauncherReportRedaction
         text = Regex.Replace(text,
             @"(?im)^.*(?:password|passwd|access[_ -]?token|refresh[_ -]?token|session[_ -]?(?:token|id|key)|authorization|bearer|cookie|steam[_ -]?guard(?:[_ -]?code)?|auth[_ -]?code|api[_ -]?key|secret|account[_ -]?name|username)\s*[""']?\s*[:=].*$",
             "[private authentication detail removed]");
+        // Secrets written without ":" or "=" ("token abc…", "Bearer abc…"), and bare JWTs such as
+        // Steam's refresh and access tokens wherever they appear.
+        text = Regex.Replace(text, @"(?i)\b(token|bearer)\s+[A-Za-z0-9._~+/-]{16,}=*", "$1 [removed]");
+        text = Regex.Replace(text, @"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b", "[token]");
+        // Shared-storage paths ("/storage/emulated/0/...", "/sdcard/...") can name the user's own
+        // folders and files; keep only the app's own part after Android/data.
+        text = Regex.Replace(text, @"(/storage/emulated/\d+|/sdcard)(/[^\s""']*)?", m =>
+        {
+            var rest = m.Groups[2].Value;
+            var app = rest.IndexOf("/Android/data/", StringComparison.Ordinal);
+            return "[storage]" + (app >= 0 ? rest[app..] : "");
+        });
         text = Regex.Replace(text, @"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[email]");
         text = Regex.Replace(text, @"\b7656119\d{10}\b", "[Steam ID]");
         text = Regex.Replace(text, @"(?i)([A-Z]:[\\/]Users[\\/]|/home/|/Users/)[^\\/\s]+", "$1[user]");

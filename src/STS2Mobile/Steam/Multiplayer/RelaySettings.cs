@@ -25,6 +25,10 @@ internal sealed record RelaySettings(string Servers, string Usernames, string Pa
     // Safe for logs: server addresses and mode, never the logins.
     internal string Describe() => (RelayOnly ? "relay-only via " : "relay fallback via ") + Servers;
 
+    // A record's generated ToString lists every property, Passwords included; logging the object
+    // by mistake ($"{relay}") must not print them.
+    public override string ToString() => Describe();
+
     // Reads user://relay.cfg; null when the file is missing or empty. Bad settings throw, so a
     // typo in a test file is reported instead of silently testing the wrong thing.
     internal static RelaySettings Load()

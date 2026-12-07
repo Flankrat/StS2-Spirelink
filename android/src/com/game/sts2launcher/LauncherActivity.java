@@ -51,6 +51,8 @@ public class LauncherActivity extends Activity {
 	protected void onCreate(Bundle savedInstanceState) {
 		SplashScreen.installSplashScreen(this);
 		super.onCreate(savedInstanceState);
+		// Exported activity: drop extras Spirelink did not send (see LauncherIntentExtras).
+		LauncherIntentExtras.sanitize(getIntent());
 		handoffActivityLifecycle = "created";
 		routingPlaceholder = createRoutingPlaceholder();
 		setContentView(routingPlaceholder);
@@ -278,10 +280,9 @@ public class LauncherActivity extends Activity {
 
 		recordStartupPhase("native route selected", target.getSimpleName());
 		Intent intent = new Intent(this, target);
-		Intent sourceIntent = getIntent();
-		if (sourceIntent != null && sourceIntent.getExtras() != null) {
-			intent.putExtras(sourceIntent);
-		}
+		// Only what the game reads; never the whole incoming bundle (Godot would turn some extras
+		// into engine arguments).
+		LauncherIntentExtras.forwardToGame(getIntent(), intent);
 		attachAssemblyFailure(intent, assemblyFailure);
 		intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
 		startActivity(intent);
@@ -364,7 +365,7 @@ public class LauncherActivity extends Activity {
 		// Test hook for emulator runs: "am start ... --ez spirelink_force_engine true" skips the
 		// x86 fallback so the engine start can be observed under the emulator's ARM translation.
 		// It only matters on x86 devices, where the fallback would otherwise always be shown.
-		if (fallback && getIntent() != null && getIntent().getBooleanExtra("spirelink_force_engine", false)) {
+		if (fallback && getIntent() != null && getIntent().getBooleanExtra(LauncherIntentExtras.FORCE_ENGINE_EXTRA, false)) {
 			Log.w(TAG, "x86 fallback skipped by spirelink_force_engine; starting the engine on an x86 device.");
 			return false;
 		}

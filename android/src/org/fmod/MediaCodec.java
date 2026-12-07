@@ -21,6 +21,8 @@ public final class MediaCodec {
 	private long length;
 	private boolean inputEnded;
 	private boolean outputEnded;
+	// True once the decoder has said what it really outputs (see applyOutputFormat).
+	private boolean outputFormatKnown;
 	// Decoded bytes FMOD has not read yet.
 	private byte[] pending = new byte[0];
 	private int pendingOffset;
@@ -84,6 +86,7 @@ public final class MediaCodec {
 				decoder = android.media.MediaCodec.createDecoderByType(mime);
 				decoder.configure(format, null, null, 0);
 				decoder.start();
+				primeOutputFormat();
 				return true;
 			}
 		} catch (Exception e) {
@@ -109,8 +112,12 @@ public final class MediaCodec {
 			if (outputEnded) {
 				break;
 			}
-			// Stops after a while without output, so a broken stream can't hang FMOD's thread.
-			if (!decodeStep() && ++emptyPolls > MAX_EMPTY_POLLS) {
+			// Stops after about 2 s without any output in a row, so a broken stream can't hang
+			// FMOD's thread. Reset by every step that makes progress: a decoder that only stalls
+			// now and then must not end the read early (that cut audio short).
+			if (decodeStep()) {
+				emptyPolls = 0;
+			} else if (++emptyPolls > MAX_EMPTY_POLLS) {
 				break;
 			}
 		}
@@ -165,8 +172,15 @@ public final class MediaCodec {
 
 		android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
 		int outputIndex = decoder.dequeueOutputBuffer(info, TIMEOUT_US);
+		if (outputIndex == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+			applyOutputFormat(decoder.getOutputFormat());
+			return true; // progress, not an empty poll
+		}
 		if (outputIndex < 0) {
 			return false;
+		}
+		if (!outputFormatKnown) {
+			applyOutputFormat(decoder.getOutputFormat());
 		}
 		ByteBuffer output = decoder.getOutputBuffer(outputIndex);
 		if (output != null && info.size > 0) {
@@ -183,5 +197,36 @@ public final class MediaCodec {
 			outputEnded = true;
 		}
 		return info.size > 0;
+	}
+
+	// The decoder's real output can differ from what the file says: HE-AAC doubles the sample rate
+	// (the container gives the core rate), and some decoders change the channel count. FMOD plays
+	// at the rate it was told, so the told rate must be the decoder's.
+	private void applyOutputFormat(MediaFormat format) {
+		outputFormatKnown = true;
+		if (format == null) {
+			return;
+		}
+		if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+			int rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+			if (rate > 0 && rate != sampleRate) {
+				length = sampleRate > 0 ? length * rate / sampleRate : length;
+				sampleRate = rate;
+			}
+		}
+		if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+			int channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+			if (channels > 0) {
+				channelCount = channels;
+			}
+		}
+	}
+
+	// Decodes until the first PCM is ready, so the format is the decoder's before FMOD asks for it.
+	// The PCM stays in "pending" for the first read.
+	private void primeOutputFormat() {
+		for (int i = 0; i < MAX_EMPTY_POLLS && !outputFormatKnown && pendingLength == 0 && !outputEnded; i++) {
+			decodeStep();
+		}
 	}
 }

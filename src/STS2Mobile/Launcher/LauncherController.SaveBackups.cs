@@ -55,7 +55,11 @@ internal sealed partial class LauncherController
         }
         _view.SetSaveSyncControlsDisabled(true);
         _view.SetStatus("Restoring the backup...", LauncherStatusSeverity.Working);
-        _ = Task.Run(async () =>
+        // Recorded as the running save operation, so Play waits for it (LaunchAfterSaveSync)
+        // instead of starting the game on half-restored saves. No cancellation source on purpose:
+        // a restore is a quick local copy, and stopping it halfway would leave mixed saves.
+        Volatile.Write(ref _saveSyncCancellation, null);
+        _saveSyncTask = Task.Run(async () =>
         {
             string error;
             try

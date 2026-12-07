@@ -40,6 +40,7 @@ internal sealed class SteamMultiplayerSession : IDisposable
     private ulong _joinedLobby;
     private bool _gameContextSet;
     private volatile bool _disposed;
+    private int _disposeStarted; // Dispose's once-only gate (Interlocked)
     private volatile string _lostReason;
     private int _signalsAccepted;
     private int _signalsRefused;
@@ -624,9 +625,14 @@ internal sealed class SteamMultiplayerSession : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        // Atomic: the Leave-notification timer and the game thread can both get here at once, and
+        // the close must run only once (it uses the native buffers and replaces _lastCleanup).
+        if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
             return;
-        _disposed = true;
+        // Under the pump lock: a background pump already running finishes first, and every later
+        // one sees _disposed, so the close below never overlaps a pump in the native library.
+        lock (_pumpLock)
+            _disposed = true;
         StopBackgroundKeepAlive();
         if (ReferenceEquals(Current, this))
             Current = null;

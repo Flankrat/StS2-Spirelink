@@ -162,10 +162,15 @@ internal static class AndroidBridgeDispatcher
 
     private sealed class BridgeRequest<T> : BridgeRequest
     {
+        // 0 queued, 1 running, 2 abandoned. A caller that gives up (timeout) marks a request that
+        // has not started as abandoned, so it never runs later behind the caller's back (a late
+        // launch restart, or a second one after the caller retried).
+        private const int Queued = 0, Running = 1, Abandoned = 2;
         private readonly Func<T> _action;
         private readonly ManualResetEventSlim _completed = new();
         private Exception _exception;
         private T _result;
+        private int _state;
 
         internal BridgeRequest(Func<T> action)
         {
@@ -174,6 +179,8 @@ internal static class AndroidBridgeDispatcher
 
         internal override void Execute()
         {
+            if (Interlocked.CompareExchange(ref _state, Running, Queued) != Queued)
+                return; // abandoned by its caller
             try
             {
                 _result = _action();
@@ -191,7 +198,13 @@ internal static class AndroidBridgeDispatcher
         internal T Wait(int timeoutMs)
         {
             if (!_completed.Wait(timeoutMs))
-                throw new TimeoutException("Android bridge call timed out waiting for the Godot main thread.");
+            {
+                // Not started yet: cancel it for good. Already running: it can't be stopped, so
+                // wait for it rather than report a timeout for a call that is still happening.
+                if (Interlocked.CompareExchange(ref _state, Abandoned, Queued) == Queued)
+                    throw new TimeoutException("Android bridge call timed out waiting for the Godot main thread.");
+                _completed.Wait();
+            }
 
             if (_exception != null)
                 throw _exception;

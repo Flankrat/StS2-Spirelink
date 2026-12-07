@@ -32,9 +32,15 @@ internal sealed class LauncherDownloadLifetime
 
     private async Task RunAsync(Operation operation, Func<CancellationToken, Task> work)
     {
+        var stoppedByCancel = false;
         try
         {
             await work(operation.Cancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (operation.Cancellation.IsCancellationRequested)
+        {
+            stoppedByCancel = true;
+            throw;
         }
         finally
         {
@@ -43,20 +49,25 @@ internal sealed class LauncherDownloadLifetime
                 operation.Cancellation.Dispose();
                 _active = null;
             }
-            operation.Drained.TrySetResult(true);
+            // true: the work stopped because it was cancelled (a pause), not by finishing or failing.
+            operation.Drained.TrySetResult(stoppedByCancel);
         }
     }
 
-    internal Task PauseAsync()
+    // True only if the download really stopped because of this pause. False when there was
+    // nothing pausable any more (it had just finished, or moved on to the local repair step), or
+    // when it finished or failed anyway; the caller must not show "Paused" then.
+    internal async Task<bool> PauseAsync()
     {
+        Operation operation;
         lock (_sync)
         {
-            var operation = _active;
+            operation = _active;
             if (operation?.Pausable != true)
-                return Task.CompletedTask;
+                return false;
             operation.Cancellation.Cancel();
-            return operation.Drained.Task;
         }
+        return await operation.Drained.Task.ConfigureAwait(false);
     }
 
     internal void EnterLocalRepair()

@@ -78,10 +78,18 @@ internal partial class LauncherModel : IDisposable
     internal async Task<FastPathResult?> RetryAsync()
     {
         Task drain;
-        int generation;
+        int generation = 0;
+        bool repairRunning;
         lock (_downloadSync)
         {
-            generation = Interlocked.Increment(ref _downloadGeneration);
+            // A pausable download is cancelled by the drain, and its "cancelled" event is stale:
+            // a new generation hides it. A local repair can't be cancelled and runs to its end;
+            // its result must still reach the view (or the progress view never closes), so the
+            // generation moves on only after the drain.
+            repairRunning = _downloadLifetime.IsRunning && !_downloadLifetime.CanPause;
+            generation = repairRunning
+                ? _downloadGeneration // moved on after the drain, unless another retry did first
+                : Interlocked.Increment(ref _downloadGeneration);
             drain = _downloadLifetime.DrainThenAsync(
                 () => Task.Run(() => _steamSession.Retry(downloadActive: false))
             );
@@ -90,7 +98,9 @@ internal partial class LauncherModel : IDisposable
         lock (_downloadSync)
         {
             if (generation != _downloadGeneration || _disposeTask != null)
-                return null;
+                return null; // a newer retry or reset took over
+            if (repairRunning)
+                Interlocked.Increment(ref _downloadGeneration);
             return StartSession();
         }
     }

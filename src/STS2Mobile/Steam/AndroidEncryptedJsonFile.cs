@@ -31,7 +31,9 @@ internal static class AndroidEncryptedJsonFile
         if (encrypted == null)
             return false;
 
-        File.WriteAllText(path, encrypted);
+        // Atomic (temp file + rename): a crash halfway through a plain overwrite would leave a
+        // broken file, which can't be decrypted, and the player would be signed out.
+        new STS2Mobile.Launcher.AtomicFileWriter().WriteAllBytes(path, System.Text.Encoding.UTF8.GetBytes(encrypted));
         return true;
     }
 

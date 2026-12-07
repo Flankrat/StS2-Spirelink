@@ -50,6 +50,10 @@ public final class MultiplayerKeepAliveService extends Service {
 	// Safety net: never hold the CPU awake longer than this, even if a stop is missed.
 	private static final long MAX_WAKE_MS = 6L * 60 * 60 * 1000;
 	private static volatile boolean running;
+	// What C# last asked for. A stop() can come before onStartCommand (start, then the connection
+	// drops at once); "running" is still false then, so this is what tells onStartCommand to leave
+	// again instead of holding the locks with nobody to stop it.
+	private static volatile boolean wanted;
 	private static volatile boolean leaveRequested;
 	private static volatile String friendName = "";
 
@@ -65,6 +69,7 @@ public final class MultiplayerKeepAliveService extends Service {
 	static boolean start(Context context, String friend) {
 		friendName = friend == null ? "" : friend;
 		leaveRequested = false;
+		wanted = true;
 		try {
 			Intent intent = new Intent(context, MultiplayerKeepAliveService.class);
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -81,8 +86,9 @@ public final class MultiplayerKeepAliveService extends Service {
 	}
 
 	static void stop(Context context) {
+		wanted = false;
 		if (!running) {
-			return;
+			return; // not started yet: onStartCommand sees wanted == false and stops itself
 		}
 		try {
 			context.stopService(new Intent(context, MultiplayerKeepAliveService.class));
@@ -175,6 +181,9 @@ public final class MultiplayerKeepAliveService extends Service {
 			if (running) {
 				leaveRequested = true;
 				Log.i(TAG, "Multiplayer leave requested from the notification");
+			} else {
+				// A stale tap created this instance; don't leave it behind as a started service.
+				stopSelf(startId);
 			}
 			return START_NOT_STICKY;
 		}
@@ -187,6 +196,13 @@ public final class MultiplayerKeepAliveService extends Service {
 				startForeground(NOTIFICATION_ID, notification);
 			}
 			running = true;
+			if (!wanted) {
+				// Stopped before it got here. startForeground had to be called anyway (Android
+				// requires it after startForegroundService); now leave without taking any lock.
+				Log.i(TAG, "Multiplayer keep-alive service: stop arrived before start; stopping");
+				stopSelf();
+				return START_NOT_STICKY;
+			}
 			acquireLocks();
 			Log.i(TAG, "Multiplayer keep-alive service started (Wi-Fi lock held; wake lock while the screen is off)");
 		} catch (RuntimeException e) {

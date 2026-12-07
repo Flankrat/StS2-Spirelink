@@ -51,6 +51,8 @@ internal static partial class LauncherDiagnostics
 
         internal string BuildDiagnosticsSummary() => BuildErrorReport(ErrorReportDefinition.Summary(_state.DataDir));
         internal string BuildRawErrorLog() => BuildErrorReport(ErrorReportDefinition.RawLog(_state.DataDir));
+        // Saves the raw launcher log as a file; a clipboard paste gets cut off by chat apps, a file does not.
+        internal string WriteRawErrorLog() => WriteTimestampedReport(LauncherLogFilePrefix, _state.DataDir, LauncherLogSharingWarning + BuildRawErrorLog());
         private void AppendLauncherState(StringBuilder sb, LauncherStateDetail detail) => _state.AppendTo(sb, detail);
         private string BuildErrorReport(ErrorReportDefinition report) => CreateTimestampedText(report.Title, ErrorReportGeneratedAtLabel, sb =>
         {
@@ -377,6 +379,11 @@ internal static partial class LauncherDiagnostics
     private const string StartupRecoveryDiagnosticsTitle = "STS2 startup recovery diagnostics";
     internal static string WriteStartupRecoveryDiagnosticsReport(string dataDir) => StartupRecoveryDiagnostics(dataDir).Write("sts2-startup-recovery-diagnostics", dataDir);
     internal static string BuildStartupRecoveryDiagnosticsText(string dataDir) => StartupRecoveryDiagnostics(dataDir).Build();
+    // File name prefix and header shared by every exported launcher log.
+    private const string LauncherLogFilePrefix = "sts2-spirelink-launcher-log";
+    private const string LauncherLogSharingWarning = "Public sharing warning: review and redact this launcher log before posting publicly.\nIt may include account names, local paths, device details, launcher state, and log excerpts.\n\n";
+    // Startup recovery version of the launcher log export (no launcher model exists on that screen).
+    internal static string WriteStartupRecoveryLauncherLog(string dataDir) => StartupRecoveryDiagnostics(dataDir).Write(LauncherLogFilePrefix, dataDir);
     private static TimestampedText StartupRecoveryDiagnostics(string dataDir) => CreateTimestampedText(StartupRecoveryDiagnosticsTitle, GeneratedUtcLabel, sb => AppendStartupRecoveryDiagnostics(sb, dataDir));
     private static void AppendStartupRecoveryDiagnostics(StringBuilder sb, string dataDir)
     {

@@ -13,8 +13,8 @@ internal sealed partial class LauncherStartupRecoveryControlPanel
     );
 
     private static readonly RecoveryAction CopyRawErrorLogAction = new(
-        "launcher log copy",
-        "Launcher log copy failed",
+        "launcher log export",
+        "Launcher log export failed",
         CopyRawErrorLogReport
     );
 

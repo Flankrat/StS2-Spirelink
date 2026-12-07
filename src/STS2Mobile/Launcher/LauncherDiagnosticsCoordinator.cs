@@ -15,7 +15,7 @@ internal sealed partial class LauncherDiagnosticsCoordinator
     }
 
     internal void ShowLastErrorPressed() => RunDiagnosticsAction("Problem summary failed", () => ShowDiagnosticsSummary(_view, _model.BuildDiagnosticsSummaryForDisplay()));
-    internal void CopyRawLogPressed() => RunDiagnosticsAction("Launcher log copy failed", () => CopyRawLogToClipboard(_view, _model.BuildRawErrorLogForClipboard()));
+    internal void CopyRawLogPressed() => RunDiagnosticsAction("Launcher log export failed", ExportRawLog);
     private static void ShowDiagnosticsSummary(LauncherView view, string summary)
     {
         view.SetStatus("Last error opened.", LauncherStatusSeverity.Information);
@@ -23,13 +23,15 @@ internal sealed partial class LauncherDiagnosticsCoordinator
         view.ShowDiagnosticsConsole();
     }
 
-    private static void CopyRawLogToClipboard(LauncherView view, string rawLog)
+    // Saves the launcher log as a file and opens the Android share sheet for it.
+    // A file arrives whole; the old clipboard copy was cut off when pasted into chat apps.
+    private void ExportRawLog()
     {
-        var clipboardText = new LauncherClipboardText("Public sharing warning: review and redact this launcher log before posting publicly.\n" + "It may include account names, local paths, device details, launcher state, and log excerpts.\n\n" + rawLog);
-        clipboardText.CopyToClipboard();
-        view.SetStatus("Launcher log copied.", LauncherStatusSeverity.Information);
-        view.AppendLog($"Launcher log copied to clipboard ({clipboardText.Length:N0} chars). Review/redact before public posting.");
-        view.ShowDiagnosticsConsole();
+        var path = _model.WriteRawErrorLogFile();
+        _view.SetStatus("Launcher log exported. Review it before sharing.", LauncherStatusSeverity.Information);
+        _view.AppendLog($"Launcher log saved: {path}");
+        _view.ShowDiagnosticsConsole();
+        ShareDiagnosticsIfAndroid(path);
     }
 
     internal void DiagnosticsPressed()

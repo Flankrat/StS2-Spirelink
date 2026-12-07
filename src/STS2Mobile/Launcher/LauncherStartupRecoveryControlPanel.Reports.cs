@@ -28,10 +28,15 @@ internal sealed partial class LauncherStartupRecoveryControlPanel
             );
         }
 
+        // Saves the launcher log as a file and opens the share sheet (was a clipboard copy).
         private string CopyRawErrorLog()
-            => RawErrorLogCopy.CopyAndDescribe(
-                LauncherDiagnostics.BuildStartupRecoveryDiagnosticsText(DataDir)
+        {
+            var path = LauncherDiagnostics.WriteStartupRecoveryLauncherLog(DataDir);
+            PatchHelper.Log($"Startup recovery launcher log written: {path}");
+            return LauncherLogExportResult.MessageFor(
+                LauncherSharedTextFile.Share(path)
             );
+        }
 
         internal static string ExportCurrent()
             => Current().Export();
@@ -58,35 +63,13 @@ internal sealed partial class LauncherStartupRecoveryControlPanel
             => new DiagnosticsExportResult(file).Message();
     }
 
-    private readonly struct RawErrorLogCopy
+    // Text shown on the recovery screen after the launcher log file was written.
+    private static class LauncherLogExportResult
     {
-        private RawErrorLogCopy(string text)
-        {
-            ClipboardText = new LauncherClipboardText(text);
-        }
-
-        private LauncherClipboardText ClipboardText { get; }
-        private int Length => ClipboardText.Length;
-
-        private void CopyToClipboard()
-            => ClipboardText.CopyToClipboard();
-
-        private void LogCopied()
-            => PatchHelper.Log(
-                $"Startup recovery launcher log copied ({Length:N0} chars)"
-            );
-
-        private string Message()
-            => "Launcher log copied to clipboard. Review/redact before public posting."
-                + $"\n\nLength: {Length:N0} characters";
-
-        internal static string CopyAndDescribe(string text)
-        {
-            var rawLog = new RawErrorLogCopy(text);
-            rawLog.CopyToClipboard();
-            rawLog.LogCopied();
-            return rawLog.Message();
-        }
+        internal static string MessageFor(LauncherSharedTextFile file)
+            => file.Shared
+                ? "Launcher log exported. The share sheet is open. Review the log before sending it."
+                : $"Launcher log saved, but the share sheet did not open.\n\nFile: {file.Path}";
     }
 
     private static string ExportDiagnosticsReport()

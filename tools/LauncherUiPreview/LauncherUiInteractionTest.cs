@@ -435,7 +435,7 @@ internal static class LauncherUiInteractionTest
         Expect(events.SafeLaunch == 1, "Safe Start callback was not invoked exactly once.");
         Expect(events.Diagnostics == 1, "Create support report did not route exactly once.");
         Expect(events.ShowLastError == 1, "View last error did not route exactly once.");
-        Expect(events.CopyRawLog == 1, "Copy launcher log did not route exactly once.");
+        Expect(events.CopyRawLog == 1, "Export launcher log did not route exactly once.");
         Expect(events.ModsSelectionChanged == 5, "Mode selectors or the importer toggle did not persist each change.");
 
         AssertDownloadPauseResume(view, root, events);
@@ -561,7 +561,7 @@ internal static class LauncherUiInteractionTest
         {
             "Create support report",
             "View last error",
-            "Copy launcher log",
+            "Export launcher log",
         })
         {
             var button = FindVisibleButton(diagnostics, action);

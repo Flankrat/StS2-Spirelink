@@ -17,6 +17,10 @@ internal partial class LauncherModel
     internal string BuildRawErrorLogForClipboard()
         => CreateDiagnosticsSnapshot(DiagnosticsReadinessScope.DownloadedState).BuildRawErrorLog();
 
+    // Writes the launcher log to a file and returns its path, for the Export launcher log button.
+    internal string WriteRawErrorLogFile()
+        => CreateDiagnosticsSnapshot(DiagnosticsReadinessScope.DownloadedState).WriteRawErrorLog();
+
     internal string BuildRedactedIssueLog()
         => LauncherGitHubIssue.Redact(BuildRawErrorLogForClipboard(), _credentialStore.AccountNameOrEmpty(), _dataDir);
 

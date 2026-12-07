@@ -118,6 +118,11 @@ internal static class AndroidGodotAppBridge
             () => (string)GetInstanceOnCurrentThread()?.Call("getVersionName")
         );
 
+    internal static int GetVersionCode()
+        => AndroidBridgeDispatcher.Run(
+            () => (int)(GetInstanceOnCurrentThread()?.Call("getVersionCode") ?? 0)
+        );
+
     internal static void CheckLauncherAppUpdates(bool manual)
         => CallVoid("checkLauncherAppUpdates", manual);
 

@@ -295,8 +295,8 @@ internal static class LauncherUiInteractionTest
         AssertSavesJourney(view, root, events);
         AssertHelpJourney(view, root, events);
         view.SelectDestination(LauncherDestination.Help);
-        Press(root, "Report a bug on GitHub");
-        Expect(events.ReportBug == 1, "GitHub bug report did not route exactly once.");
+        Press(root, "Send a bug report");
+        Expect(events.ReportBug == 1, "Bug report did not route exactly once.");
         Press(root, "Check for app updates");
         Expect(events.AppUpdate == 1, "App update check did not route exactly once.");
         view.HideActions();

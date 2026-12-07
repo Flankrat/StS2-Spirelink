@@ -25,6 +25,36 @@ internal sealed partial class LauncherView
         return dialog;
     }
 
+    // Same look as the confirmation dialog, with a text box above the buttons. The text box
+    // takes its own taps, so the overlay's tap handling below only sees the buttons.
+    private static ColorRect BuildReportDialog(string message, string placeholder, LauncherLayoutProfile profile, Action<string> onSend)
+    {
+        var scale = profile.Scale;
+        var dialog = new ColorRect
+        {
+            Color = LauncherComponentTheme.DialogOverlay,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        dialog.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var center = BuildDialogCenter();
+        var dialogBox = BuildDialogBox(scale);
+        var vbox = BuildDialogContentBox(scale);
+        dialogBox.AddChild(vbox);
+        vbox.AddChild(BuildDialogMessageArea(message, profile));
+        var field = new StyledLineEdit(placeholder, scale)
+        {
+            Name = "ReportDescription",
+            MaxLength = 2000,
+        };
+        // Keep the height the text box set for itself; only widen it to the message.
+        field.CustomMinimumSize = new Vector2(DialogMessageWidth(profile), field.CustomMinimumSize.Y);
+        vbox.AddChild(field);
+        vbox.AddChild(BuildDialogButtons(dialog, profile, () => onSend(field.Text), null, "Send report", "Cancel"));
+        center.AddChild(dialogBox);
+        dialog.AddChild(center);
+        return dialog;
+    }
+
     private static CenterContainer BuildDialogCenter()
     {
         var center = new CenterContainer();

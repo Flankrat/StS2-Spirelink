@@ -87,6 +87,8 @@ internal sealed partial class LauncherController
         if (fastPathReady)
             StartAutomaticSaveSync();
         STS2Mobile.PatchHelper.Log("Launcher controller phase complete: start session flow");
+        // Crashes from last time: asked about once the launcher is on screen.
+        Godot.Callable.From(_diagnostics.OfferPendingCrashReports).CallDeferred();
     }
 
     internal void RestoreAfterFailedHandoff(string attemptId)

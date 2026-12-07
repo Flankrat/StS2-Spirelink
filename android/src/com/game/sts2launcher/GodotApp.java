@@ -1432,6 +1432,11 @@ public class GodotApp extends GodotActivity {
 		return BuildConfig.VERSION_NAME;
 	}
 
+	// For crash reports: a report is only offered for the build that wrote it.
+	public int getVersionCode() {
+		return BuildConfig.VERSION_CODE;
+	}
+
 	public boolean isDeferredPreloadExperimentEnabled() {
 		return deferredPreloadExperimentEnabled;
 	}

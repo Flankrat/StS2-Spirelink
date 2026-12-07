@@ -137,11 +137,11 @@ internal sealed partial class ActionSection
         };
         actions.AddThemeConstantOverride(LauncherViewLayoutMetrics.ThemeSeparation, LauncherViewLayoutMetrics.ScaleInt(6, _scale));
         MoveTo(actions, _diagnosticsButton);
-        var reportBug = new StyledButton("Report a bug on GitHub", _scale, height: LauncherSectionMetrics.SecondaryButtonHeight)
+        var reportBug = new StyledButton("Send a bug report", _scale, height: LauncherSectionMetrics.SecondaryButtonHeight)
         {
-            Name = "ReportBugOnGitHub",
-            TooltipText = "Opens a new issue with a redacted log excerpt and copies the full redacted log. Review and submit on GitHub.",
-            AccessibilityDescription = "Opens GitHub in your browser with launcher diagnostics prefilled. Nothing is submitted automatically.",
+            Name = "SendBugReport",
+            TooltipText = "Sends a bug report with the redacted launcher log to the Spirelink developer. Asks before sending.",
+            AccessibilityDescription = "Sends a bug report with the redacted launcher log to the Spirelink developer. Asks before sending.",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
         LauncherButtonStyles.ApplySupportAction(reportBug, _scale);

@@ -15,6 +15,12 @@ internal sealed partial class LauncherView
         RequestAndroidCompositionRefresh();
     }
 
+    // A confirmation with a one-line text box (the bug report's "what went wrong?").
+    internal void ShowReportDialog(string message, string placeholder, Action<string> onSend)
+    {
+        _parent.AddChild(BuildReportDialog(message, placeholder, CurrentConfirmationProfile(), onSend));
+    }
+
     internal void ShowConfirmation(string message, Action onConfirmed)
     {
         _parent.AddChild(BuildConfirmationDialog(message, CurrentConfirmationProfile(), onConfirmed));

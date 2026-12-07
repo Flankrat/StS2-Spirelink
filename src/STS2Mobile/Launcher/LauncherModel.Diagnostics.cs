@@ -21,8 +21,15 @@ internal partial class LauncherModel
     internal string WriteRawErrorLogFile()
         => CreateDiagnosticsSnapshot(DiagnosticsReadinessScope.DownloadedState).WriteRawErrorLog();
 
+    // The launcher log with private details removed, for a bug report.
     internal string BuildRedactedIssueLog()
-        => LauncherGitHubIssue.Redact(BuildRawErrorLogForClipboard(), _credentialStore.AccountNameOrEmpty(), _dataDir);
+        => Redact(BuildRawErrorLogForClipboard());
+
+    // Same redaction for any other text that goes into a report (player description, crash text).
+    internal string Redact(string text)
+        => Reporting.LauncherReportRedaction.Redact(text, _credentialStore.AccountNameOrEmpty(), _dataDir);
+
+    internal string DataDirectory => _dataDir;
 
     private LauncherDiagnostics.Snapshot CreateDiagnosticsSnapshot(DiagnosticsReadinessScope readinessScope)
     {

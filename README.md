@@ -23,7 +23,7 @@ StS2 Spirelink installs as its own app (`com.flankrat.sts2spirelink`) and keeps 
 - **Try graphics and startup options.** Choose Auto, Vulkan, or OpenGL. Safe Start skips shader warmup and automatic save synchronization for that run, using local saves. Check the Saves page before continuing on another device.
 - **Connect over LAN.** Local-network multiplayer supports discovery and manual address entry. On PC, add `--fastmp` to the game's Steam launch options. This feature is experimental.
 - **Update the launcher in the app.** It checks for new releases and offers an update. You can also check from Help; Android asks you to confirm installation.
-- **Report bugs with useful logs.** Help opens a GitHub issue with redacted diagnostics already filled in. Review the report, add what happened, and submit it yourself.
+- **Report bugs and crashes from the app.** Help → **Send a bug report** sends a report to the developer, and after a crash the launcher offers to send a crash report. It always asks first; nothing is sent automatically. See [what a report contains](#bug-and-crash-reports).
 
 ## Get started
 
@@ -48,7 +48,17 @@ The base this project started from is StS2 Launcher Overhaul **v0.2.439**. In th
 - [Current testing status](docs/current-android-status.md)
 - [Build from source](docs/development.md) · [Contribute](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-Found a bug? Use **Help → Report a bug on GitHub** in the app, or [open an issue](https://github.com/Flankrat/StS2-Spirelink/issues/new/choose). Include your device, app version, and what you did before it happened.
+Found a bug? Use **Help → Send a bug report** in the app, or [open an issue](https://github.com/Flankrat/StS2-Spirelink/issues/new/choose). Include your device, app version, and what you did before it happened.
+
+## Bug and crash reports
+
+Reports go to the project's [Sentry](https://sentry.io) crash-reporting account, and only when you press **Send report**. A report contains:
+
+- what you typed in "What went wrong?" (bug reports), or the error and stack trace (crash reports);
+- the launcher log, with account names, Steam IDs, email addresses, login lines and file paths removed;
+- technical details: app version, selected game version branch, Android version, phone make and model, and CPU type.
+
+A report never contains your Steam password, login tokens, Steam Guard codes or saves. Crash reports from an older version of the app are deleted without being offered, because the problem may already be fixed. Like any upload, Sentry sees your connection's IP address when a report arrives; the project is set not to store it.
 
 ## License
 

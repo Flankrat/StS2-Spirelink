@@ -21,6 +21,7 @@ internal static class AndroidBridgeDispatcher
         {
             _mainThreadId = Environment.CurrentManagedThreadId;
             _registered = true;
+            EnsureFallbackThread();
         }
     }
 
@@ -44,13 +45,87 @@ internal static class AndroidBridgeDispatcher
         if (!CanPumpOnCurrentThread())
             return;
 
-        while (Requests.TryDequeue(out var request))
-            request.Execute();
+        Volatile.Write(ref _lastMainPumpTick, Environment.TickCount64);
+        ExecutePending();
+    }
+
+    // Runs everything waiting in the queue. The lock makes sure the main thread and the
+    // background fallback below never run bridge calls at the same time.
+    private static void ExecutePending()
+    {
+        lock (ExecuteLock)
+        {
+            while (Requests.TryDequeue(out var request))
+                request.Execute();
+        }
+    }
+
+    // ---- Background fallback ---------------------------------------------------------------
+    // Bridge calls normally run on the Godot main thread, once per rendered frame. When the app
+    // is not on screen Android stops the engine's frames, so nothing would run the queue: every
+    // network and crypto call made by a download would wait until the player came back, and the
+    // download would stand still. This thread takes over while the main thread is not pumping.
+    private const int FallbackIdleMs = 1000; // main thread silent this long = app is not rendering
+    private const int FallbackPollMs = 50;
+    private static readonly object ExecuteLock = new();
+    private static long _lastMainPumpTick;
+    private static Thread _fallbackThread;
+    private static bool _fallbackLogged;
+
+    // True on the fallback thread while it is running requests, so a bridge call made from
+    // inside another bridge call runs directly instead of queueing behind itself.
+    [ThreadStatic]
+    private static bool _executingOnFallback;
+
+    private static void EnsureFallbackThread()
+    {
+        if (_fallbackThread != null)
+            return;
+
+        _fallbackThread = new Thread(FallbackLoop)
+        {
+            IsBackground = true,
+            Name = "AndroidBridgeFallbackPump",
+        };
+        _fallbackThread.Start();
+    }
+
+    private static void FallbackLoop()
+    {
+        while (true)
+        {
+            Thread.Sleep(FallbackPollMs);
+            if (Requests.IsEmpty)
+                continue;
+            if (Environment.TickCount64 - Volatile.Read(ref _lastMainPumpTick) < FallbackIdleMs)
+                continue;
+
+            _executingOnFallback = true;
+            try
+            {
+                ExecutePending();
+                // Logged after the flag is set, in case logging itself goes through the bridge.
+                if (!_fallbackLogged)
+                {
+                    _fallbackLogged = true;
+                    PatchHelper.Log("Android bridge background pump active: main thread is not rendering frames");
+                }
+            }
+            catch (Exception ex)
+            {
+                // Never let this thread die: a download in the background depends on it.
+                Console.Error.WriteLine($"Android bridge background pump error: {ex}");
+            }
+            finally
+            {
+                _executingOnFallback = false;
+            }
+        }
     }
 
     internal static T Run<T>(Func<T> action)
     {
-        if (!ShouldDispatch())
+        if (_executingOnFallback || !ShouldDispatch())
             return action();
 
         var request = new BridgeRequest<T>(action);

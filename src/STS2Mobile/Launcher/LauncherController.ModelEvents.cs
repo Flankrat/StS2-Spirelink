@@ -45,22 +45,18 @@ internal sealed partial class LauncherController
     private void OnDownloadCompleted(BranchInstallCompletion completion)
     {
         _downloads.CompleteDownload(completion);
-        DownloadNotification.Done();
         RefreshModsPresentation();
     }
 
     private void OnDownloadFailed(LauncherBranchOperationFailure failure)
     {
         _downloads.FailDownload(failure);
-        DownloadNotification.Failed();
         RefreshModsPresentation();
     }
 
     private void OnDownloadCancelled(string branch)
     {
         _downloads.CancelDownload(branch);
-        // A pause can also arrive here as a cancel; keep the "paused" notification in that case.
-        DownloadNotification.ClearUnlessPaused();
         RefreshModsPresentation();
     }
 

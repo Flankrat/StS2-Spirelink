@@ -24,7 +24,9 @@ internal static class DownloadNotification
 
         _lastProgressTick = now;
         _progressShown = true;
-        var percent = (int)Math.Clamp(Math.Floor(percentage), 0, 100);
+        // Any real progress shows at least 1%, so the bar is a true progress bar from the start
+        // (0 means "amount not known yet" and shows the moving busy bar instead).
+        var percent = percentage > 0 ? (int)Math.Clamp(Math.Round(percentage), 1, 100) : 0;
         Send("progress", percent, text);
     }
 

@@ -118,9 +118,26 @@ internal partial class LauncherModel
         return IsLoggedIn && _steamSession.TryGetConnection(out var connection) ? connection : null;
     }
 
-    private void RaiseDownloadCompleted(BranchInstallCompletion completion) => Raise(DownloadCompleted, completion, nameof(DownloadCompleted));
-    private void RaiseDownloadCancelled(string branch) => Raise(DownloadCancelled, branch, nameof(DownloadCancelled));
-    private void RaiseDownloadFailed(string branch, string message) => Raise(DownloadFailed, new LauncherBranchOperationFailure(branch, message), nameof(DownloadFailed));
+    // The three download outcomes also update the Android notification here, on the thread that
+    // finished the download, so "finished / failed" appears even while the app is in the background.
+    private void RaiseDownloadCompleted(BranchInstallCompletion completion)
+    {
+        DownloadNotification.Done();
+        Raise(DownloadCompleted, completion, nameof(DownloadCompleted));
+    }
+
+    private void RaiseDownloadCancelled(string branch)
+    {
+        // A pause also ends the download through this path; keep its "paused" notification.
+        DownloadNotification.ClearUnlessPaused();
+        Raise(DownloadCancelled, branch, nameof(DownloadCancelled));
+    }
+
+    private void RaiseDownloadFailed(string branch, string message)
+    {
+        DownloadNotification.Failed();
+        Raise(DownloadFailed, new LauncherBranchOperationFailure(branch, message), nameof(DownloadFailed));
+    }
     private void RaiseDownloadLogReceived(string message) => Raise(DownloadLogReceived, message, nameof(DownloadLogReceived));
     private void RaiseDownloadProgressChanged(DepotDownloader.DownloadProgress progress) => Raise(DownloadProgressChanged, progress, nameof(DownloadProgressChanged));
     private void RaiseUpdateCheckCompleted(string branch, bool hasUpdate) => Raise(UpdateCheckCompleted, new LauncherUpdateCheckResult(branch, hasUpdate), nameof(UpdateCheckCompleted));
@@ -136,6 +153,10 @@ internal partial class LauncherModel
     {
         using var downloader = CreateDownloader(connection, branch);
         downloader.ProgressChanged += progress => RaiseCurrentDownload(generation, () => RaiseDownloadProgressChanged(progress));
+        // The Android notification is updated straight from the download thread. The launcher's
+        // own progress display goes through the main thread, which stops while the app is in
+        // the background, so the notification would freeze if it took the same route.
+        downloader.ProgressChanged += progress => progress.ApplyTo(DownloadNotification.Progress);
         var completion = await downloader.DownloadAsync(token).ConfigureAwait(false);
         if (LocalPckRepairOperation.ClassifyForLauncherRouting(_dataDir, branch) == InstalledGameVersionReadiness.AutomaticRepair)
         {

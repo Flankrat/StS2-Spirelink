@@ -12,10 +12,10 @@ namespace STS2Mobile.Launcher;
 // asked first, every time, and is told what a report contains. Nothing is sent otherwise.
 internal sealed partial class LauncherDiagnosticsCoordinator
 {
-    private const string ReportContentsText =
-        "It includes the launcher log with account names, Steam IDs, email addresses and file paths removed, "
-        + "plus technical details: app version, game version branch, Android version and phone model. "
-        + "It never includes your password, login tokens or saves.";
+    private static string ReportContentsText(string lead = "It includes")
+        => lead + " the launcher log with account names, Steam IDs, email addresses and file paths removed, "
+            + "plus technical details: app version, game version branch, Android version and phone model. "
+            + "It never includes your password, login tokens or saves.";
 
     private int _reportSending;
     private bool _pendingCrashesOffered;
@@ -24,7 +24,7 @@ internal sealed partial class LauncherDiagnosticsCoordinator
     internal void ReportBugPressed() => RunDiagnosticsAction("Bug report could not be prepared", () =>
     {
         _view.ShowReportDialog(
-            "Send a bug report to the Spirelink developer?\n\n" + ReportContentsText,
+            "Send a bug report to the Spirelink developer?\n\n" + ReportContentsText(),
             "What went wrong? (optional)",
             description => SendReport(new SentryReport
             {
@@ -53,12 +53,33 @@ internal sealed partial class LauncherDiagnosticsCoordinator
             if (pending.Count == 0)
                 return;
             PatchHelper.Log($"[Report] {pending.Count} crash report(s) from this build are waiting for the player's choice.");
-            OfferCrash(pending, 0);
+            OfferWhenVisible(pending);
         }
         catch (Exception ex)
         {
             PatchHelper.Log($"[Report] Pending crash check failed: {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    // The Steam sign-in panel is an Android view drawn on top of the launcher, so a question shown
+    // under it could not be seen or answered (found on the emulator). Wait until it is closed.
+    private void OfferWhenVisible(System.Collections.Generic.List<CrashReportStore.PendingCrash> pending)
+    {
+        var panelOpen = false;
+        try
+        {
+            panelOpen = AndroidGodotAppBridge.IsSteamLoginCredentialPanelVisible();
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"[Report] Sign-in panel state unknown: {ex.GetType().Name}");
+        }
+        if (!panelOpen || Engine.GetMainLoop() is not SceneTree tree)
+        {
+            OfferCrash(pending, 0);
+            return;
+        }
+        tree.CreateTimer(2.0).Timeout += () => OfferWhenVisible(pending);
     }
 
     // One question per crash, one after another.
@@ -67,17 +88,29 @@ internal sealed partial class LauncherDiagnosticsCoordinator
         if (index >= pending.Count)
             return;
         var crash = pending[index];
-        var what = crash.Source == "android" ? "the app" : "Spirelink";
+        var what = crash.Source switch
+        {
+            "android" => "the app",
+            "native" => "the game engine",
+            _ => "Spirelink",
+        };
         _view.ShowConfirmation(
             $"Last time, {what} closed because of an error. Send a crash report to the Spirelink developer?\n\n"
-                + "It includes the error details. " + ReportContentsText,
+                + (crash.Native != null
+                    ? "The report has the error details and the app's log lines from just before the crash. "
+                    : "The report has the error details. ")
+                + ReportContentsText("It also includes"),
             onConfirmed: () =>
             {
                 SendReport(new SentryReport
                 {
                     Kind = SentryReportKind.Crash,
-                    ExceptionText = _model.Redact(crash.Text),
+                    ExceptionText = crash.Native == null ? _model.Redact(crash.Text) : "",
                     CrashSource = crash.Source,
+                    Native = RedactNative(crash.Native),
+                    CrashLogcat = crash.Native == null || crash.Native.Logcat.Count == 0
+                        ? ""
+                        : _model.Redact(string.Join("\n", crash.Native.Logcat)),
                     Log = _model.BuildRedactedIssueLog(),
                     Context = BuildReportContext(),
                 }, crash);
@@ -92,6 +125,25 @@ internal sealed partial class LauncherDiagnosticsCoordinator
             confirmText: "Send report",
             cancelText: "Don't send"
         );
+    }
+
+    // The abort message is free text (it can hold a path or a name); frames are only addresses,
+    // library file names and function names.
+    private NativeCrashInfo RedactNative(NativeCrashInfo native)
+    {
+        if (native == null)
+            return null;
+        return new NativeCrashInfo
+        {
+            Signal = native.Signal,
+            SignalNumber = native.SignalNumber,
+            SignalCode = native.SignalCode,
+            FaultAddress = native.FaultAddress,
+            AbortMessage = string.IsNullOrEmpty(native.AbortMessage) ? "" : _model.Redact(native.AbortMessage),
+            ThreadName = native.ThreadName,
+            Description = native.Description,
+            Frames = native.Frames,
+        };
     }
 
     private SentryReportContext BuildReportContext()

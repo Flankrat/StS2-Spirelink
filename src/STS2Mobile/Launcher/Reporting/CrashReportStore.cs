@@ -11,10 +11,12 @@ namespace STS2Mobile.Launcher.Reporting;
 // Crashes waiting for the player's yes or no. Nothing is ever sent from here: the launcher
 // asks on its next start (LauncherDiagnosticsCoordinator.OfferPendingCrashReports).
 //
-// Two sources:
+// Three sources:
 //  - C# crashes: ModEntry's unhandled-exception handler writes crash-reports/pending-*.json.
 //  - Java crashes: GodotApp's handler already writes last_android_uncaught_exception.txt; it is
 //    read from there, and its hash is remembered so the same crash is offered only once.
+//  - Native (C/C++) crashes: NativeCrashCollector.java writes crash-reports/pending-native-*.json
+//    from Android's record of the crash, on the next start.
 // Reports written by another build of the app are dropped, not offered: after an update the
 // bug may already be fixed (same rule as RecompArch).
 internal static class CrashReportStore
@@ -26,7 +28,7 @@ internal static class CrashReportStore
     private const int MaxPending = 3;
     private const int MaxTextChars = 64 * 1024;
 
-    internal sealed record PendingCrash(string Path, string Source, string Text, bool OwnedFile);
+    internal sealed record PendingCrash(string Path, string Source, string Text, bool OwnedFile, NativeCrashInfo Native = null);
 
     // Changes with every build of STS2Mobile.dll, so a crash from an older build is recognised.
     internal static string CurrentBuildId
@@ -41,7 +43,7 @@ internal static class CrashReportStore
                 return;
             var folder = Path.Combine(dataDir, FolderName);
             Directory.CreateDirectory(folder);
-            var existing = Directory.GetFiles(folder, PendingPrefix + "*.json");
+            var existing = Directory.GetFiles(folder, PendingPrefix + "2*.json"); // C# ones only (timestamped names)
             if (existing.Length >= MaxPending)
                 return; // a crash loop should not fill the phone; the first ones tell the story
             var text = exceptionText ?? "";
@@ -82,6 +84,22 @@ internal static class CrashReportStore
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(file));
                     var root = doc.RootElement;
+                    var source = root.TryGetProperty("source", out var s) ? s.GetString() : "";
+                    if (source == "native")
+                    {
+                        // Written by NativeCrashCollector.java, which knows the app version
+                        // (not the C# build id) of the process that crashed.
+                        var code = root.TryGetProperty("versionCode", out var c) ? c.GetString() : "";
+                        var name = root.TryGetProperty("versionName", out var nm) ? nm.GetString() : "";
+                        if (code != currentVersionCode || name != currentVersionName)
+                        {
+                            File.Delete(file);
+                            continue;
+                        }
+                        var native = NativeCrashInfo.FromJson(root);
+                        result.Add(new PendingCrash(file, "native", native.Summary(), OwnedFile: true, native));
+                        continue;
+                    }
                     var buildId = root.TryGetProperty("buildId", out var b) ? b.GetString() : "";
                     if (!string.Equals(buildId, CurrentBuildId, StringComparison.Ordinal))
                     {

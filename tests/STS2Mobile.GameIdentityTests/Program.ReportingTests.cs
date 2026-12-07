@@ -104,6 +104,55 @@ internal static partial class Program
         Equal("info", doc.RootElement.GetProperty("level").GetString(), "User report level");
     }
 
+    // A native crash file from NativeCrashCollector.java becomes a native Sentry event that Sentry
+    // can symbolicate later (addresses + library images with debug ids).
+    private static void NativeCrashReportsBecomeNativeEvents()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "spirelink-native-test-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, CrashReportStore.FolderName);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            const string json = "{\"source\":\"native\",\"versionCode\":\"7\",\"versionName\":\"1.0-dev\",\"utcMillis\":5,"
+                + "\"signal\":\"SIGSEGV\",\"signalNumber\":11,\"signalCode\":\"SEGV_MAPERR\",\"faultAddress\":\"0x10\","
+                + "\"abortMessage\":\"\",\"threadName\":\"VkThread\",\"frames\":["
+                + "{\"pc\":\"0x7000001234\",\"relPc\":\"0x1234\",\"function\":\"\",\"functionOffset\":0,\"file\":\"libc.so\",\"buildId\":\"\"},"
+                + "{\"pc\":\"0x7100005000\",\"relPc\":\"0x5000\",\"function\":\"\",\"functionOffset\":0,\"file\":\"libgodot_android.so\",\"buildId\":\"0123456789abcdef0011223344556677deadbeef\"}],"
+                + "\"logcat\":[\"12-07 04:00:00.000 E godot: boom\"]}";
+            File.WriteAllText(Path.Combine(folder, "pending-native-5.json"), json);
+            File.WriteAllText(Path.Combine(folder, "pending-native-4.json"), json.Replace("\"7\"", "\"6\""));
+
+            var pending = CrashReportStore.CollectPending(root, "", "1.0-dev", "7");
+            Equal(1, pending.Count, "Only the native crash from this version");
+            if (File.Exists(Path.Combine(folder, "pending-native-4.json")))
+                throw new InvalidOperationException("A native crash from another version was kept.");
+            var native = pending[0].Native;
+            Equal("SIGSEGV (SEGV_MAPERR) at 0x10", native.Summary(), "Summary line");
+            Equal("engine", native.ClassifyArea(), "libc frames are skipped; libgodot means engine");
+
+            var report = new SentryReport { Kind = SentryReportKind.Crash, CrashSource = "native", Native = native, CrashLogcat = "boom" };
+            using var doc = JsonDocument.Parse(SpirelinkSentry.BuildEventJson(report, "c0c0", DateTimeOffset.UtcNow));
+            var ev = doc.RootElement;
+            Equal("native", ev.GetProperty("platform").GetString(), "Native platform");
+            var exception = ev.GetProperty("exception").GetProperty("values")[0];
+            Equal("SIGSEGV", exception.GetProperty("type").GetString(), "Signal as type");
+            var frames = exception.GetProperty("stacktrace").GetProperty("frames");
+            Equal("0x7100005000", frames[0].GetProperty("instruction_addr").GetString(), "Oldest frame first");
+            var image = ev.GetProperty("debug_meta").GetProperty("images")[0];
+            Equal("libgodot_android.so", image.GetProperty("code_file").GetString(), "Image file");
+            Equal("0x7100000000", image.GetProperty("image_addr").GetString(), "Load address = pc - rel_pc");
+            Equal("67452301-ab89-efcd-0011-223344556677", image.GetProperty("debug_id").GetString(), "ELF build id -> debug id");
+
+            var envelope = Encoding.UTF8.GetString(SpirelinkSentry.BuildEnvelope(report, "c0c0", DateTimeOffset.UtcNow));
+            if (!envelope.Contains("\"filename\":\"crash-logcat.txt\"", StringComparison.Ordinal))
+                throw new InvalidOperationException("The crash log lines were not attached.");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     // Crashes are offered once, and only for the build that wrote them.
     private static void CrashReportsOnlyForThisBuild()
     {

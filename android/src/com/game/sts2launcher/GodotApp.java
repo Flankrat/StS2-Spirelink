@@ -159,6 +159,10 @@ public class GodotApp extends GodotActivity {
 		Log.i(TAG, "Deferred preload experiment arm: " + (deferredPreloadExperimentEnabled ? "suppress-first" : "normal"));
 		installAndroidExceptionHandler();
 		captureHistoricalProcessExitInfo();
+		// Native (C/C++) crashes: remember this process's version, and turn earlier native
+		// crashes into reports the launcher offers to send.
+		NativeCrashCollector.recordVersionForThisProcess(this);
+		NativeCrashCollector.collectInBackground(this);
 		recordStartupPhase("native godot activity onCreate", "GodotApp.onCreate entered");
 		gameDir = resolveGameDir().getAbsolutePath();
 		String selectedBranch = readSelectedBranch();

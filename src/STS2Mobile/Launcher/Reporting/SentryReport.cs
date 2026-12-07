@@ -11,10 +11,14 @@ internal sealed class SentryReport
     internal string Description { get; init; } = "";
     // Full exception text (type, message, stack trace) for crash reports; empty otherwise.
     internal string ExceptionText { get; init; } = "";
-    // Where a crash came from: "managed" (C#) or "android" (Java).
+    // Where a crash came from: "managed" (C#), "android" (Java) or "native" (C/C++).
     internal string CrashSource { get; init; } = "";
+    // A native (C/C++) crash from Android's tombstone; set instead of ExceptionText.
+    internal NativeCrashInfo Native { get; init; }
     // The redacted launcher log, sent as a text attachment.
     internal string Log { get; init; } = "";
+    // For native crashes: the redacted log lines Android kept from just before the crash.
+    internal string CrashLogcat { get; init; } = "";
     internal SentryReportContext Context { get; init; } = new();
 }
 

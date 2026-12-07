@@ -185,6 +185,7 @@ internal static partial class Program
             ("sentry crash areas and java frames", SentryCrashAreasAndJavaFrames),
             ("sentry user reports stay separate", SentryUserReportsStaySeparate),
             ("crash reports only for this build", CrashReportsOnlyForThisBuild),
+            ("native crash reports become native events", NativeCrashReportsBecomeNativeEvents),
             ("stable identity and safe PCK cache hit", StableIdentityAndPckCacheHit),
             ("read-only identity reuses current PCK cache", ReadOnlyIdentityReusesCurrentPckCache),
             ("pre-load save synchronization keeps caller responsive", PreloadSaveSyncKeepsCallerResponsive),

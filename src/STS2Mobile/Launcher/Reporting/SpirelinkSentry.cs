@@ -52,12 +52,17 @@ internal static class SpirelinkSentry
         })));
         WriteLine(Encoding.UTF8.GetBytes($"{{\"type\":\"event\",\"length\":{eventJson.Length}}}"));
         WriteLine(eventJson);
-        if (logBytes.Length > 0)
+        void WriteAttachment(string fileName, byte[] bytes)
         {
+            if (bytes.Length == 0)
+                return;
             WriteLine(Encoding.UTF8.GetBytes(
-                $"{{\"type\":\"attachment\",\"length\":{logBytes.Length},\"filename\":\"launcher-log.txt\",\"content_type\":\"text/plain\"}}"));
-            WriteLine(logBytes);
+                $"{{\"type\":\"attachment\",\"length\":{bytes.Length},\"filename\":\"{fileName}\",\"content_type\":\"text/plain\"}}"));
+            WriteLine(bytes);
         }
+        WriteAttachment("launcher-log.txt", logBytes);
+        // Native crashes: the lines Android logged just before the crash, from the tombstone.
+        WriteAttachment("crash-logcat.txt", TailUtf8(report.CrashLogcat ?? "", MaxLogBytes));
         return stream.ToArray();
     }
 
@@ -70,7 +75,8 @@ internal static class SpirelinkSentry
             json.WriteStartObject();
             json.WriteString("event_id", eventId);
             json.WriteNumber("timestamp", now.ToUnixTimeMilliseconds() / 1000.0);
-            json.WriteString("platform", "csharp");
+            // "native" lets Sentry treat the frames as machine code it can symbolicate.
+            json.WriteString("platform", report.Native != null ? "native" : "csharp");
             json.WriteString("logger", "spirelink.launcher");
             json.WriteString("level", report.Kind == SentryReportKind.Crash ? "fatal" : "info");
             json.WriteString("release", "sts2-spirelink@" + context.AppVersionName);
@@ -90,7 +96,9 @@ internal static class SpirelinkSentry
             json.WriteNull("ip_address");
             json.WriteEndObject();
 
-            var area = report.Kind == SentryReportKind.Crash ? ClassifyArea(report.ExceptionText) : "user-report";
+            var area = report.Kind != SentryReportKind.Crash
+                ? "user-report"
+                : report.Native != null ? report.Native.ClassifyArea() : ClassifyArea(report.ExceptionText);
             json.WriteStartObject("tags");
             json.WriteString("kind", report.Kind == SentryReportKind.Crash ? "crash" : "user-report");
             // launcher / engine / game / patching / other: so game bugs aren't mistaken for ours.
@@ -132,6 +140,10 @@ internal static class SpirelinkSentry
                 json.WriteStringValue(eventId);
                 json.WriteEndArray();
             }
+            else if (report.Native != null)
+            {
+                WriteNativeException(json, report.Native);
+            }
             else
             {
                 WriteException(json, report.ExceptionText);
@@ -171,6 +183,75 @@ internal static class SpirelinkSentry
             json.WriteEndObject();
         }
         json.WriteEndObject();
+        json.WriteEndArray();
+        json.WriteEndObject();
+    }
+
+    // A native crash: the signal as the exception, the crashing thread's frames as addresses, and
+    // the loaded libraries (debug_meta) so Sentry can turn addresses into function names once
+    // symbol files are uploaded for that build.
+    private static void WriteNativeException(Utf8JsonWriter json, NativeCrashInfo native)
+    {
+        json.WriteStartObject("exception");
+        json.WriteStartArray("values");
+        json.WriteStartObject();
+        json.WriteString("type", string.IsNullOrEmpty(native.Signal) ? "NativeCrash" : native.Signal);
+        var value = native.Summary();
+        if (!string.IsNullOrEmpty(native.ThreadName))
+            value += " [thread " + native.ThreadName + "]";
+        json.WriteString("value", value);
+        json.WriteStartObject("mechanism");
+        json.WriteString("type", "signalhandler");
+        json.WriteBoolean("handled", false);
+        json.WriteBoolean("synthetic", true);
+        json.WriteStartObject("meta");
+        json.WriteStartObject("signal");
+        json.WriteNumber("number", native.SignalNumber);
+        json.WriteString("name", native.Signal);
+        json.WriteEndObject();
+        json.WriteEndObject();
+        json.WriteEndObject();
+        if (native.Frames.Count > 0)
+        {
+            json.WriteStartObject("stacktrace");
+            json.WriteStartArray("frames");
+            for (var i = native.Frames.Count - 1; i >= 0; i--)
+            {
+                var frame = native.Frames[i];
+                json.WriteStartObject();
+                json.WriteString("instruction_addr", "0x" + frame.Pc.ToString("x"));
+                if (!string.IsNullOrEmpty(frame.Function))
+                    json.WriteString("function", frame.Function);
+                if (!string.IsNullOrEmpty(frame.File))
+                    json.WriteString("package", frame.File);
+                json.WriteBoolean("in_app", frame.File?.StartsWith("libgodot", StringComparison.Ordinal) == true);
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+        json.WriteEndObject();
+        json.WriteEndArray();
+        json.WriteEndObject();
+
+        // One image per library, placed where the frames say it was loaded (pc - rel_pc).
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        json.WriteStartObject("debug_meta");
+        json.WriteStartArray("images");
+        foreach (var frame in native.Frames)
+        {
+            if (string.IsNullOrEmpty(frame.File) || string.IsNullOrEmpty(frame.BuildId) || !seen.Add(frame.File))
+                continue;
+            json.WriteStartObject();
+            json.WriteString("type", "elf");
+            json.WriteString("code_file", frame.File);
+            json.WriteString("code_id", frame.BuildId);
+            var debugId = NativeCrashInfo.DebugIdFromBuildId(frame.BuildId);
+            if (debugId.Length > 0)
+                json.WriteString("debug_id", debugId);
+            json.WriteString("image_addr", "0x" + (frame.Pc - frame.RelPc).ToString("x"));
+            json.WriteEndObject();
+        }
         json.WriteEndArray();
         json.WriteEndObject();
     }

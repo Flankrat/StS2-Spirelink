@@ -54,7 +54,7 @@ Found a bug? Use **Help → Send a bug report** in the app, or [open an issue](h
 
 Reports go to the project's [Sentry](https://sentry.io) crash-reporting account, and only when you press **Send report**. A report contains:
 
-- what you typed in "What went wrong?" (bug reports), or the error and stack trace (crash reports);
+- what you typed in "What went wrong?" (bug reports), or the error and stack trace (crash reports). For a crash in the engine's own native code, that is the signal, the crashing thread's code addresses and library names, and the app's log lines Android kept from just before the crash (with the same details removed as below);
 - the launcher log, with account names, Steam IDs, email addresses, login lines and file paths removed;
 - technical details: app version, selected game version branch, Android version, phone make and model, and CPU type.
 

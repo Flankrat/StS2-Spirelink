@@ -28,7 +28,24 @@ internal sealed partial class CodeSection
         button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         LauncherButtonStyles.ApplyPrimaryAction(button, scale);
         SetCompactCodeSubmitButtonText(button, button.Text, scale, compact);
+        if (compact)
+            UseDarkTextOnFilledButton(button);
         return button;
+    }
+
+    // The compact two-line labels are built with light text, which is nearly unreadable on
+    // this filled orange button. Give them the same dark ink the button's own text uses.
+    private static void UseDarkTextOnFilledButton(Button button)
+    {
+        var body = button.GetNodeOrNull<VBoxContainer>(new NodePath("CompactCodeSubmitBody"));
+        if (body == null)
+            return;
+
+        var title = body.GetNodeOrNull<Label>(new NodePath("CompactCodeSubmitTitle"));
+        var detail = body.GetNodeOrNull<Label>(new NodePath("CompactCodeSubmitDetail"));
+        title?.AddThemeColorOverride(LauncherViewLayoutMetrics.ThemeFontColor, LauncherComponentTheme.DarkInk);
+        // Slightly see-through ink keeps the second line quieter than the title.
+        detail?.AddThemeColorOverride(LauncherViewLayoutMetrics.ThemeFontColor, new Color(LauncherComponentTheme.DarkInk, 0.78f));
     }
 
     private static void SetCompactCodeSubmitButtonText(

@@ -361,6 +361,13 @@ public class LauncherActivity extends Activity {
 
 	private boolean shouldUseNativeX86Fallback() {
 		boolean fallback = isX86Runtime();
+		// Test hook for emulator runs: "am start ... --ez spirelink_force_engine true" skips the
+		// x86 fallback so the engine start can be observed under the emulator's ARM translation.
+		// It only matters on x86 devices, where the fallback would otherwise always be shown.
+		if (fallback && getIntent() != null && getIntent().getBooleanExtra("spirelink_force_engine", false)) {
+			Log.w(TAG, "x86 fallback skipped by spirelink_force_engine; starting the engine on an x86 device.");
+			return false;
+		}
 		if (fallback) {
 			Log.w(TAG, "Routing to native x86 fallback; Godot/.NET runtime crashes Android x86 emulator.");
 		}

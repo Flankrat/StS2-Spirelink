@@ -5,7 +5,8 @@ internal sealed partial class CodeSection
     private const string DefaultPrompt = "Enter Steam Guard code";
     private const string IncorrectPrompt = "Steam rejected that code. Enter the latest Steam Guard code:";
     private const string CompactIncorrectPrompt = "Code rejected";
-    private const string CompactDefaultHelp = "Use current Steam Guard code\nOne-shot submit; code is not stored";
+    // Approving the sign-in in the Steam app works as well as typing the code (SteamAuth waits for either).
+    private const string CompactDefaultHelp = "Enter code or approve in Steam app\nCode is sent once and not stored";
     private const string CompactIncorrectHelp = "Use newest Steam Guard code\nOld codes can expire; spaces removed";
     private const int CompactCodePromptHeight = 30;
     private const int CompactCodePromptFontSize = LauncherSectionMetrics.CompactVersionSummaryFontSize;
@@ -37,6 +38,6 @@ internal sealed partial class CodeSection
 
         return wasIncorrect
             ? "Use the newest code from your Steam app or Steam email. StS2 Spirelink submits it once and never stores Steam Guard codes."
-            : "Use the current code from your Steam app or Steam email. StS2 Spirelink submits it once and never stores Steam Guard codes.";
+            : "Use the current code from your Steam app or Steam email, or approve the sign-in in the Steam app if it asks. StS2 Spirelink submits a code once and never stores Steam Guard codes.";
     }
 }

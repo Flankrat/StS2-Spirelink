@@ -81,9 +81,20 @@ internal sealed partial class SteamAuth
     private async Task<LoginCredentials> AuthenticateCredentialsOnceAsync(string username, string password, string guardData)
     {
         var authSession = await BeginCredentialAuthSessionAsync(username, password, guardData);
-        var pollResponse = await PollForAuthResultAndMaintainConnectionAsync(authSession);
-        Log($"Authentication successful for '{pollResponse.AccountName}'");
-        return new LoginCredentials(pollResponse.AccountName, pollResponse.RefreshToken, pollResponse.NewGuardData ?? guardData);
+        // Remember the session while it is being polled, so a typed Steam Guard code can be
+        // sent to it during app approval (see AcceptDeviceConfirmationAsync). Cleared afterwards
+        // so a late code is never sent to a finished sign-in.
+        _activeCredentialSession = authSession;
+        try
+        {
+            var pollResponse = await PollForAuthResultAndMaintainConnectionAsync(authSession);
+            Log($"Authentication successful for '{pollResponse.AccountName}'");
+            return new LoginCredentials(pollResponse.AccountName, pollResponse.RefreshToken, pollResponse.NewGuardData ?? guardData);
+        }
+        finally
+        {
+            _activeCredentialSession = null;
+        }
     }
 
     private Task<AuthPollResult> PollForAuthResultAndMaintainConnectionAsync(CredentialsAuthSession authSession) => new AuthConnectionWatch<AuthPollResult>(authSession.PollingWaitForResultAsync(), () => ShouldReconnectWhilePolling, AuthPollingReconnectRetryMessage).WaitAsync(this);

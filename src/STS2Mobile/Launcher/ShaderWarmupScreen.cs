@@ -9,7 +9,7 @@ namespace STS2Mobile.Launcher;
 internal sealed partial class ShaderWarmupScreen : Control
 {
     // Raising this number makes every install run the warmup again once.
-    private const int WarmupVersion = 13;
+    private const int WarmupVersion = 14;
     // Longest the warmup may take before the game starts anyway. Long, because the first run
     // compiles several hundred particle shaders at up to a second each; the Skip button is
     // the way out for anyone who does not want to wait.

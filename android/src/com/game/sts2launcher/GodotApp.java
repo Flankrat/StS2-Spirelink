@@ -1813,10 +1813,40 @@ public class GodotApp extends GodotActivity {
 		});
 	}
 
+	// "Press back again to close": the engine quits the whole app on a single back press,
+	// which lost a running game (or a shader warm-up) to one accidental tap or swipe.
+	private static final long BACK_CONFIRM_WINDOW_MS = 3000L;
+	// A confirmed press can reach both handlers below; count it once.
+	private static final long BACK_SAME_PRESS_MS = 500L;
+	private long backHintShownAtMs;
+	private long backAllowedAtMs;
+	private boolean swallowBackKeyUp;
+
+	/** True when this back press should only show the hint and not reach the engine. */
+	private boolean shouldHoldBackPress() {
+		long now = SystemClock.elapsedRealtime();
+		if (now - backAllowedAtMs < BACK_SAME_PRESS_MS) {
+			return false;
+		}
+		if (backHintShownAtMs != 0L && now - backHintShownAtMs <= BACK_CONFIRM_WINDOW_MS) {
+			// Second press in time: let it through.
+			backHintShownAtMs = 0L;
+			backAllowedAtMs = now;
+			return false;
+		}
+		backHintShownAtMs = now;
+		android.widget.Toast.makeText(
+			this, "Press back again to close StS2 Spirelink", android.widget.Toast.LENGTH_SHORT).show();
+		return true;
+	}
+
 	@Override
 	public void onBackPressed() {
 		if (isSteamLoginCredentialPanelVisible()) {
 			dismissSteamLoginCredentialPanelFromBack();
+			return;
+		}
+		if (shouldHoldBackPress()) {
 			return;
 		}
 
@@ -1830,6 +1860,24 @@ public class GodotApp extends GodotActivity {
 				&& isSteamLoginCredentialPanelVisible()) {
 			dismissSteamLoginCredentialPanelFromBack();
 			return true;
+		}
+
+		// The engine's view acts on the back key's "down" event directly, without going
+		// through onBackPressed, so the confirmation has to be applied here as well.
+		if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !isSteamLoginCredentialPanelVisible()) {
+			if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+				swallowBackKeyUp = shouldHoldBackPress();
+				if (swallowBackKeyUp) {
+					return true;
+				}
+			} else if (event.getAction() == KeyEvent.ACTION_UP && swallowBackKeyUp) {
+				// The matching "up" of a press whose "down" was held back.
+				swallowBackKeyUp = false;
+				return true;
+			} else if (event.getAction() == KeyEvent.ACTION_DOWN && swallowBackKeyUp) {
+				// Key repeat while the button is held: still the same held-back press.
+				return true;
+			}
 		}
 
 		return super.dispatchKeyEvent(event);

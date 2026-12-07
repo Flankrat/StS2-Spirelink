@@ -188,6 +188,7 @@ internal static partial class Program
             ("native crash reports become native events", NativeCrashReportsBecomeNativeEvents),
             ("steam friend presence deltas", SteamFriendPresenceDeltas),
             ("steam id input is recognised", SteamIdInputIsRecognised),
+            ("relay settings parse", RelaySettingsParse),
             ("stable identity and safe PCK cache hit", StableIdentityAndPckCacheHit),
             ("read-only identity reuses current PCK cache", ReadOnlyIdentityReusesCurrentPckCache),
             ("pre-load save synchronization keeps caller responsive", PreloadSaveSyncKeepsCallerResponsive),

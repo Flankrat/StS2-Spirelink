@@ -15,7 +15,12 @@ internal sealed class NativeGns : IDisposable
 {
     private const string Library = "sts2_gns";
     internal const int RequiredAbi = 4;
-    internal const int RequiredRevision = 7;
+    internal const int RequiredRevision = 8; // 8: relay settings and route
+
+    // Route of the joined connection (sts_gns_route).
+    internal const int RouteNone = 0;
+    internal const int RouteDirect = 1;
+    internal const int RouteRelay = 2;
 
     // Connection states (ESteamNetworkingConnectionState).
     internal const int StateConnected = 3;
@@ -102,6 +107,17 @@ internal sealed class NativeGns : IDisposable
         Require(sts_gns_install_cert(certificate, certificate.Length, authority, signature, signature.Length, error, error.Length), error);
     }
 
+    // TURN servers for connections started after this call; relayOnly drops the direct routes.
+    internal void SetRelay(RelaySettings relay)
+    {
+        var error = new byte[1024];
+        Require(sts_gns_set_relay(relay?.Servers ?? "", relay?.Usernames ?? "", relay?.Passwords ?? "",
+            relay?.RelayOnly == true ? 1 : 0, error, error.Length), error);
+    }
+
+    // Whether the live connection is direct or through the relay (RouteNone until connected).
+    internal int Route() => sts_gns_route();
+
     internal void Connect(ulong peer)
     {
         var error = new byte[1024];
@@ -179,6 +195,8 @@ internal sealed class NativeGns : IDisposable
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_add_ca([MarshalAs(UnmanagedType.LPUTF8Str)] string certificate, [Out] byte[] error, int capacity);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_revoke_ca(ulong id);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_install_cert(byte[] cert, int length, ulong authority, byte[] signature, int signatureLength, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_set_relay([MarshalAs(UnmanagedType.LPUTF8Str)] string servers, [MarshalAs(UnmanagedType.LPUTF8Str)] string users, [MarshalAs(UnmanagedType.LPUTF8Str)] string passes, int relayOnly, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_route();
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint sts_gns_connect(ulong peer, [Out] byte[] error, int capacity);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_input_signal(byte[] bytes, int size);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_pump();

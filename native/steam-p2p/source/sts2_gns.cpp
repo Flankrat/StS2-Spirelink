@@ -114,7 +114,7 @@ public:
                            int) override {}
 };
 API int sts_gns_abi_version() { return 4; }
-API int sts_gns_transport_revision() { return 7; }
+API int sts_gns_transport_revision() { return 8; } // 8: relay (TURN) settings and route
 API int sts_gns_local_address_count() {
   if (!ctx) return -1;
   SteamNetworkingGlobalLock lock("sts_local_addresses");
@@ -151,6 +151,43 @@ API int sts_gns_init(uint64_t self, uint32_t app, char *error, int cap) {
       k_ESteamNetworkingConfig_P2P_STUN_ServerList,
       "stun.l.google.com:19302,stun1.l.google.com:19302");
   return 1;
+}
+// Relay (TURN) fallback for networks where a direct path can't be made. servers, users and
+// passes are comma-separated lists of the same length. With servers set, ICE also offers a
+// relayed address; relayOnly drops the direct ones so every packet goes through the relay
+// (for testing). Applies to connections started after this call.
+API int sts_gns_set_relay(const char *servers, const char *users, const char *passes,
+                          int relayOnly, char *error, int cap) {
+  if (!ctx)
+    return failure(error, cap, "Transport is not initialized");
+  bool haveServers = servers && *servers;
+  if (relayOnly && !haveServers)
+    return failure(error, cap, "Relay-only mode needs a TURN server");
+  auto *utils = SteamNetworkingUtils();
+  utils->SetGlobalConfigValueString(k_ESteamNetworkingConfig_P2P_TURN_ServerList,
+                                    haveServers ? servers : "");
+  utils->SetGlobalConfigValueString(k_ESteamNetworkingConfig_P2P_TURN_UserList,
+                                    haveServers && users ? users : "");
+  utils->SetGlobalConfigValueString(k_ESteamNetworkingConfig_P2P_TURN_PassList,
+                                    haveServers && passes ? passes : "");
+  int ice = k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_Private |
+            k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_Public;
+  if (haveServers)
+    ice |= k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_Relay;
+  if (relayOnly)
+    ice = k_nSteamNetworkingConfig_P2P_Transport_ICE_Enable_Relay;
+  utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_P2P_Transport_ICE_Enable, ice);
+  return 1;
+}
+// Route of the joined connection: 0 not connected, 1 direct, 2 through the relay.
+API int sts_gns_route() {
+  if (!ctx || !ctx->conn)
+    return 0;
+  SteamNetConnectionInfo_t info;
+  if (!SteamNetworkingSockets()->GetConnectionInfo(ctx->conn, &info) ||
+      info.m_eState != k_ESteamNetworkingConnectionState_Connected)
+    return 0;
+  return (info.m_nFlags & k_nSteamNetworkConnectionInfoFlags_Relayed) ? 2 : 1;
 }
 API int sts_gns_public_key(unsigned char *out, int capacity, char *error,
                            int cap) {

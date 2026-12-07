@@ -19,8 +19,9 @@ namespace STS2Mobile.Steam.Multiplayer;
 // log each other off. The connection is held open for as long as the game is connected.
 //
 // Order matters and is Steam's own: lobby first (the host learns who is coming), then this
-// session's network identity, a certificate Steam signs for it, and finally the direct
-// connection, whose offers and candidates travel as Steam messages (SteamP2PSignaling).
+// session's network identity, a certificate Steam signs for it, and finally the connection,
+// whose offers and candidates travel as Steam messages (SteamP2PSignaling). The connection is
+// direct when possible, or goes through a TURN relay when relay.cfg names one (RelaySettings).
 internal sealed class SteamMultiplayerSession : IDisposable
 {
     private static readonly string NetworkConfigUrl = "https://api.steampowered.com/ISteamApps/GetSDRConfig/v1/?appid=" + SteamFriendLobbies.AppId;
@@ -41,6 +42,7 @@ internal sealed class SteamMultiplayerSession : IDisposable
     private volatile string _lostReason;
     private int _signalsAccepted;
     private int _signalsRefused;
+    private RelaySettings _relay;
 
     internal NativeGns Native { get; private set; }
     internal ulong Self { get; private set; }
@@ -114,6 +116,7 @@ internal sealed class SteamMultiplayerSession : IDisposable
         MultiplayerReport.Note($"transport-revision={NativeGns.TransportRevision}; local-addresses={addresses}");
         if (addresses <= 0)
             throw new MultiplayerException("network", "The phone has no usable network address. Check that Wi-Fi or mobile data is on.");
+        ApplyRelaySettings();
 
         MultiplayerReport.Step("certificate", "Getting a network certificate from Steam...");
         await LoadValveAuthoritiesAsync(cancellationToken);
@@ -123,10 +126,26 @@ internal sealed class SteamMultiplayerSession : IDisposable
         if (!Alive)
             throw new MultiplayerException("sign-in", _lostReason ?? "The Steam session ended.");
 
-        MultiplayerReport.Step("connect", "Connecting directly to the host...");
+        MultiplayerReport.Step("connect", _relay?.RelayOnly == true ? "Connecting to the host through the relay..." : "Connecting to the host...");
         _signaling = new SteamP2PSignaling(Client, Self, Host);
         Native.Connect(Host);
         await WaitForConnectionAsync(cancellationToken);
+    }
+
+    // Offers a relayed address next to the direct ones when relay.cfg names a TURN server.
+    // Must run before Connect: Valve's library reads these settings when a connection starts.
+    private void ApplyRelaySettings()
+    {
+        try
+        {
+            _relay = RelaySettings.Load();
+        }
+        catch (FormatException e)
+        {
+            throw new MultiplayerException("network", "The relay settings file is invalid: " + e.Message, e);
+        }
+        Native.SetRelay(_relay);
+        MultiplayerReport.Note(_relay == null ? "relay=none" : "relay=" + _relay.Describe());
     }
 
     private void WatchConnection()
@@ -214,7 +233,11 @@ internal sealed class SteamMultiplayerSession : IDisposable
                 {
                     MultiplayerReport.Note($"p2p-state={state.State}; reason={state.Reason}; {state.Detail}");
                     if (state.State == NativeGns.StateConnected)
+                    {
+                        var route = Native.Route();
+                        MultiplayerReport.Note("route=" + (route == NativeGns.RouteRelay ? "relay" : route == NativeGns.RouteDirect ? "direct" : "unknown"));
                         return;
+                    }
                     if (state.State is NativeGns.StateClosedByPeer or NativeGns.StateProblemDetectedLocally)
                     {
                         if (_signaling.Observed == 0)
@@ -225,9 +248,11 @@ internal sealed class SteamMultiplayerSession : IDisposable
                 }
                 await Task.Delay(15, cancellationToken);
             }
-            throw new MultiplayerException("connect",
-                "No direct route to the host was found in time. Some networks (often mobile data or strict routers) block direct "
-                + "connections, and Steam's relay is not available yet. Try Wi-Fi, or another network.");
+            throw new MultiplayerException("connect", _relay == null
+                ? "No direct route to the host was found in time. Some networks (often mobile data or strict routers) block direct "
+                  + "connections, and no relay is set up yet. Try Wi-Fi, or another network."
+                : "No route to the host was found in time, even through the relay. The relay may be down or blocked on this network. "
+                  + "Try again, or another network.");
         }
         finally
         {

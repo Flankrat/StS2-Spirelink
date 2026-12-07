@@ -51,4 +51,36 @@ internal static partial class Program
         Equal(false, LanMultiplayerPatcher.TryParseSteamId("12345", out _), "Too small");
         Equal(false, LanMultiplayerPatcher.TryParseSteamId("103582791429521408", out _), "A group (clan) id is not a player");
     }
+
+    // relay.cfg: a typo must fail loudly, because Valve's library silently drops all logins when
+    // the server, username and password lists differ in length.
+    private static void RelaySettingsParse()
+    {
+        Equal(true, RelaySettings.Parse("") == null, "No file content, no relay");
+        Equal(true, RelaySettings.Parse("# comment only\n\n") == null, "Comments only, no relay");
+
+        var one = RelaySettings.Parse("server = 192.168.1.5:3478\r\nusername=spire\npassword=pw\nrelay_only=TRUE\n");
+        Equal("192.168.1.5:3478", one.Servers, "Server trimmed");
+        Equal("spire", one.Usernames, "Username");
+        Equal(true, one.RelayOnly, "relay_only is case-insensitive");
+        Equal(false, one.Describe().Contains("pw"), "Logins never reach the log");
+
+        var two = RelaySettings.Parse("server=a.example:3478 , b.example:3478\nusername=u1,u2\npassword=p1,p2");
+        Equal("a.example:3478,b.example:3478", two.Servers, "List normalized for the native side");
+        Equal(2, two.ServerCount, "Two servers");
+        Equal(false, two.RelayOnly, "Fallback mode by default");
+
+        Equal(1, RelaySettings.Parse("server=open.example:3478").ServerCount, "A server without a login is allowed");
+        Throws<FormatException>(() => RelaySettings.Parse("server=a:1,b:2\nusername=u1\npassword=p1"), "One login for two servers");
+        Throws<FormatException>(() => RelaySettings.Parse("server=a:1\nusername=u1"), "Username without password");
+        Throws<FormatException>(() => RelaySettings.Parse("server=relay.example"), "Missing port");
+        Throws<FormatException>(() => RelaySettings.Parse("just text"), "Not key=value");
+    }
+
+    private static void Throws<TException>(Action action, string message) where TException : Exception
+    {
+        try { action(); }
+        catch (TException) { return; }
+        throw new InvalidOperationException(message + ": expected " + typeof(TException).Name);
+    }
 }

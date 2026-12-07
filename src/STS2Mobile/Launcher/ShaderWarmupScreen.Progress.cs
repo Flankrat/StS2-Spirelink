@@ -68,6 +68,8 @@ internal sealed partial class ShaderWarmupScreen
         internal const string CompilingStatus = "Compiling shaders...";
         internal const string DoneStatus = "Done!";
         internal const string InitialDetail = "Enumerating resources...";
+        internal const string FirstRunHint = "One-time setup so effects do not stutter in game. It can take a few minutes. If you skip, it carries on from here next time.";
+        internal const string SkipButton = "Skip for now";
         internal const string ScreenInitialized = "[ShaderWarmup] Screen initialized";
         internal static string Collected(int materialCount) => $"[ShaderWarmup] Collected {materialCount} materials to warm";
         internal static string Completed(WarmupCompletion completion) => $"[ShaderWarmup] Completed: {completion.MaterialCount} materials in {completion.ElapsedMilliseconds}ms";
@@ -115,6 +117,14 @@ internal sealed partial class ShaderWarmupScreen
         _detailLabel.Modulate = new Color(0.7f, 0.7f, 0.7f);
         _detailLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         panel.AddContent(_detailLabel);
+        // Says why this is slow, and that leaving early loses nothing.
+        var hint = new StyledLabel(Message.FirstRunHint, scale, fontSize: 13);
+        hint.Modulate = new Color(0.7f, 0.7f, 0.7f);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        panel.AddContent(hint);
+        var skipButton = new StyledButton(Message.SkipButton, scale);
+        skipButton.Pressed += OnSkipPressed;
+        panel.AddContent(skipButton);
     }
 
     private static float CalculateAdaptiveScale(Vector2 vpSize, bool androidCompact)

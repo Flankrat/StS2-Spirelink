@@ -9,9 +9,13 @@ namespace STS2Mobile.Launcher;
 internal sealed partial class ShaderWarmupScreen : Control
 {
     // Raising this number makes every install run the warmup again once.
-    private const int WarmupVersion = 11;
-    // Longest the warmup may take before the game starts anyway.
-    private const int WarmupTimeBudgetSeconds = 150;
+    private const int WarmupVersion = 12;
+    // Longest the warmup may take before the game starts anyway. Long, because the first run
+    // compiles several hundred particle shaders at up to a second each; the Skip button is
+    // the way out for anyone who does not want to wait.
+    private const int WarmupTimeBudgetSeconds = 600;
+    // The running warmup's deadline, so the Skip button can end it.
+    private LauncherMonotonicDeadline _activeDeadline;
     private const int WatchdogWarningSeconds = 45;
     private TaskCompletionSource<bool> _tcs;
     private Label _statusLabel;
@@ -37,7 +41,9 @@ internal sealed partial class ShaderWarmupScreen : Control
         if (warmup.IsOverBudget)
         {
             warmup.CompletePartialAndReport(0, materials.Count);
-            MarkWarmupComplete();
+            // Not marked complete: the scan was cut short (time limit or Skip), so the next
+            // game start carries on. Shaders compiled so far stay in the engine's on-disk
+            // cache, which makes each retry get further.
             WriteWarmupStatus("completed-deadline", $"Shader warmup reached its {WarmupTimeBudgetSeconds}s deadline after collecting {materials.Count} materials; continuing startup", MergeEvidence(new[] { $"Elapsed ms: {warmup.ElapsedMilliseconds}", "Classification: hard deadline reached during resource scan", }, scan.Diagnostics.ToEvidenceLines()));
             PatchHelper.Log(Message.TimeBudgetReached(WarmupTimeBudgetSeconds));
             return;
@@ -56,7 +62,10 @@ internal sealed partial class ShaderWarmupScreen : Control
         if (rendered < materials.Count)
         {
             warmup.CompletePartialAndReport(rendered, materials.Count);
-            MarkWarmupComplete();
+            // Done only if the plan's own target was reached (the crash-recovery plan stops
+            // early on purpose). Cut short by the time limit or Skip: try again next start.
+            if (rendered >= renderPlan.TargetMaterialCount)
+                MarkWarmupComplete();
             WriteWarmupStatus("completed-partial", $"Rendered {rendered} of {materials.Count} shader warmup materials before the {WarmupTimeBudgetSeconds}s budget", MergeEvidence(new[] { $"Elapsed ms: {warmup.ElapsedMilliseconds}", $"Classification: {renderPlan.CompletionClassification()}", }, renderPlan.ToEvidenceLines(), scan.Diagnostics.ToEvidenceLines()));
             return;
         }
@@ -163,11 +172,22 @@ internal sealed partial class ShaderWarmupScreen : Control
     }
 
     private void RunWarmup() => _ = RunWarmupTaskAsync();
+
+    // Skip button: ends the warmup's deadline, which every step checks, so the game starts
+    // within a frame or two. Nothing is marked complete, so the warmup resumes next start.
+    private void OnSkipPressed()
+    {
+        PatchHelper.Log("[ShaderWarmup] Skip pressed; continuing startup, warmup resumes next start");
+        if (_statusLabel != null)
+            _statusLabel.Text = "Skipping...";
+        _activeDeadline?.ExpireNow();
+    }
     private async Task RunWarmupTaskAsync()
     {
         _warmupFinished = false;
         _ = WatchWarmupDurationAsync();
         var deadline = LauncherMonotonicDeadline.Start(TimeSpan.FromSeconds(WarmupTimeBudgetSeconds));
+        _activeDeadline = deadline;
         try
         {
             WriteWarmupStatus("running", "Shader warmup task started");

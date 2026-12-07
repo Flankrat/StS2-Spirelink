@@ -17,7 +17,10 @@ internal sealed partial class ShaderWarmupScreen
         private const string SceneRoot = "res://scenes";
         private const string TresExtension = ".tres";
         // Longest a single scene or material file may take to load before it is skipped.
-        private static readonly TimeSpan PerResourceLoadBudget = TimeSpan.FromSeconds(5);
+        // Generous on purpose: a visual-effect scene can legitimately need tens of seconds
+        // while the engine compiles its particle shaders. This only guards against a load
+        // that never finishes.
+        private static readonly TimeSpan PerResourceLoadBudget = TimeSpan.FromSeconds(60);
         internal static async Task<ShaderWarmupMaterialScanResult> CollectAsync(SceneTree tree, ShaderWarmupProgress progress, LauncherMonotonicDeadline deadline)
         {
             var materials = new WarmupMaterialCollection();

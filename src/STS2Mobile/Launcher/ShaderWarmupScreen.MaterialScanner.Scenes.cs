@@ -134,12 +134,21 @@ internal sealed partial class ShaderWarmupScreen
             }, deadline, diagnostics);
         }
 
+        private const long SceneProgressIntervalMs = 500;
+        private static long _lastSceneProgressTick;
+
         private static bool ShouldSkipScenePathForWarmup(string scenePath) => scenePath.Contains("/daily_run/", StringComparison.OrdinalIgnoreCase);
         private static async Task ReportSceneScanProgressIfNeededAsync(SceneTree tree, ShaderWarmupProgress progress, int index, int total, LauncherMonotonicDeadline deadline)
         {
-            if (index % 50 != 0)
+            // Every 50 scenes, or as soon as half a second has passed. The last scenes are the
+            // visual effects; each one makes the engine compile particle shaders and can take
+            // seconds, and with only the every-50 rule the counter sat at "1000 / 1018" for
+            // over a minute and looked frozen.
+            var now = System.Environment.TickCount64;
+            if (index % 50 != 0 && now - _lastSceneProgressTick < SceneProgressIntervalMs)
                 return;
-            progress.ReportSceneScanProgress(index, total);
+            _lastSceneProgressTick = now;
+            progress.ReportSceneScanProgress(index + 1, total);
             await LauncherAsyncYield.ProcessFrameAsync(tree, deadline);
         }
     }

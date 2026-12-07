@@ -32,7 +32,10 @@ internal sealed class LauncherMonotonicDeadline
     internal long ElapsedMilliseconds
         => Math.Max(0L, _clock.Now - _startedAtMilliseconds);
 
-    internal bool IsExpired => _clock.Now >= _deadlineAtMilliseconds;
+    internal bool IsExpired => _clock.Forced || _clock.Now >= _deadlineAtMilliseconds;
+
+    // Ends this deadline, and every child made from it, right now (for a "skip" button).
+    internal void ExpireNow() => _clock.ForceExpire();
 
     internal bool IsPaused => _clock.IsPaused;
 
@@ -40,6 +43,8 @@ internal sealed class LauncherMonotonicDeadline
     {
         get
         {
+            if (_clock.Forced)
+                return 0;
             var remaining = Math.Max(0L, _deadlineAtMilliseconds - _clock.Now);
             return (int)Math.Min(int.MaxValue, remaining);
         }
@@ -74,11 +79,17 @@ internal sealed class LauncherMonotonicDeadline
         private bool _paused;
         private long _pausedAt;
         private long _pausedDuration;
+        // Set by ExpireNow; the clock is shared by a deadline and its children.
+        private volatile bool _forced;
 
         internal PausableMonotonicClock(Func<long> source)
         {
             _source = source;
         }
+
+        internal bool Forced => _forced;
+
+        internal void ForceExpire() => _forced = true;
 
         internal long Now
         {

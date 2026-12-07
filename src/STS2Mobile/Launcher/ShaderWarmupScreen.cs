@@ -9,7 +9,7 @@ namespace STS2Mobile.Launcher;
 internal sealed partial class ShaderWarmupScreen : Control
 {
     // Raising this number makes every install run the warmup again once.
-    private const int WarmupVersion = 10;
+    private const int WarmupVersion = 11;
     // Longest the warmup may take before the game starts anyway.
     private const int WarmupTimeBudgetSeconds = 150;
     private const int WatchdogWarningSeconds = 45;

@@ -16,6 +16,8 @@ internal sealed partial class ShaderWarmupScreen
         private const string SceneExtension = ".tscn";
         private const string SceneRoot = "res://scenes";
         private const string TresExtension = ".tres";
+        // Longest a single scene or material file may take to load before it is skipped.
+        private static readonly TimeSpan PerResourceLoadBudget = TimeSpan.FromSeconds(5);
         internal static async Task<ShaderWarmupMaterialScanResult> CollectAsync(SceneTree tree, ShaderWarmupProgress progress, LauncherMonotonicDeadline deadline)
         {
             var materials = new WarmupMaterialCollection();
@@ -272,7 +274,15 @@ internal sealed partial class ShaderWarmupScreen
 
                 var path = paths[index];
                 diagnostics.RecordThreadedLoadRequested();
-                var result = await LoadMaterialResourceAsync(tree, path, deadline);
+                // Same per-file limit as for scenes: skip a file that hangs, keep scanning.
+                var result = await LoadMaterialResourceAsync(tree, path, deadline.CreateChild(PerResourceLoadBudget));
+                if (result.Outcome == LauncherThreadedLoadOutcome.DeadlineExceeded && !deadline.IsExpired)
+                {
+                    diagnostics.RecordThreadedLoadTimedOut();
+                    diagnostics.RecordResourceLoadFailure(path, $"did not finish loading within {PerResourceLoadBudget.TotalSeconds:F0}s; skipped");
+                    continue;
+                }
+
                 if (result.Outcome == LauncherThreadedLoadOutcome.DeadlineExceeded)
                 {
                     diagnostics.RecordThreadedLoadTimedOut();

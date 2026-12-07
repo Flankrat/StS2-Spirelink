@@ -42,7 +42,17 @@ internal sealed partial class ShaderWarmupScreen
         private static async Task ExtractSceneMaterialsAsync(string scenePath, WarmupMaterialCollection materials, SceneTree tree, LauncherMonotonicDeadline deadline, ShaderWarmupMaterialScanDiagnostics diagnostics)
         {
             diagnostics.RecordThreadedLoadRequested();
-            var result = await LauncherThreadedResourceLoader.LoadAsync(tree, scenePath, "PackedScene", deadline);
+            // Each scene gets its own short time limit. Before, one scene that never finished
+            // loading held the scan until the whole warmup budget ran out, so no shader was
+            // ever compiled. Now that scene is skipped and the scan carries on.
+            var result = await LauncherThreadedResourceLoader.LoadAsync(tree, scenePath, "PackedScene", deadline.CreateChild(PerResourceLoadBudget));
+            if (result.Outcome == LauncherThreadedLoadOutcome.DeadlineExceeded && !deadline.IsExpired)
+            {
+                diagnostics.RecordThreadedLoadTimedOut();
+                diagnostics.RecordSceneExtractionFailure(scenePath, $"did not finish loading within {PerResourceLoadBudget.TotalSeconds:F0}s; skipped");
+                return;
+            }
+
             if (result.Outcome == LauncherThreadedLoadOutcome.DeadlineExceeded)
             {
                 diagnostics.RecordThreadedLoadTimedOut();

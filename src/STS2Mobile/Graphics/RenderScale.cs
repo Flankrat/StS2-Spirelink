@@ -92,6 +92,7 @@ internal sealed partial class RenderScale : Node
 
     private void OnReady()
     {
+        PatchHelper.Log("[Graphics] Render scale ready");
         Load();
         RenderSize = _window.Size;
         RenderingServer.FramePreDraw += BeforeFrame;

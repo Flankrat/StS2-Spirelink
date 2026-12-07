@@ -10,7 +10,8 @@ namespace STS2Mobile.Patches;
 // Touch helpers the PC game assumes a mouse or keyboard for, plus the effects setting:
 //
 // - Right-click button: tap it, then tap the game; that one tap arrives as a right click (the
-//   button lights up while armed). Ideas from ModinMobileSTS/Sts2MobileLauncher's floating mouse
+//   button lights up while armed). While armed, a clear full-screen catcher takes the next tap
+//   and sends it again as the right button at the same place. Ideas from ModinMobileSTS/Sts2MobileLauncher's floating mouse
 //   button; this is Spirelink's own, simpler version.
 // - Reaction button: only in multiplayer runs. The PC opens the reaction wheel by holding a key;
 //   here a tap shows the game's eight reactions in a row and a tap on one sends it, through the
@@ -34,9 +35,9 @@ internal sealed partial class PhoneControls : CanvasLayer
     private Button _rightClick;
     private Button _reaction;
     private HBoxContainer _reactionRow;
+    private Control _catcher;
     private bool _armed;
-    private bool _convertingPress;
-    private double _sincePoll;
+    private ulong _lastPollUsec;
     private List<Texture2D> _reactions;
 
     internal static bool RightClickButton { get { Load(); return _rightClickButton; } }
@@ -133,12 +134,21 @@ internal sealed partial class PhoneControls : CanvasLayer
             return;
         // Below the performance overlay (128), above the game's own layers.
         _current = new PhoneControls { Name = "SpirelinkPhoneControls", Layer = 120, ProcessMode = ProcessModeEnum.Always };
+        // Events, not _Ready/_Process/_Input/_ExitTree overrides: Godot calls no overrides on this
+        // assembly's classes (no Godot source generators), see PerformanceMonitor.Attach.
+        _current.Ready += _current.OnReady;
+        _current.TreeExiting += _current.OnExit;
         root.CallDeferred(Node.MethodName.AddChild, _current);
     }
 
-    public override void _Ready()
+    private void OnReady()
     {
+        PatchHelper.Log("[Controls] Phone controls ready");
         Load();
+        // Added first so the buttons (added after) sit above it and still get their taps.
+        _catcher = new Control { MouseFilter = Control.MouseFilterEnum.Stop, Visible = false };
+        _catcher.GuiInput += OnCatcherInput;
+        AddChild(_catcher);
         _rightClick = RoundButton("R", "Right-click: the next tap is a right click");
         _rightClick.Pressed += () =>
         {
@@ -158,12 +168,17 @@ internal sealed partial class PhoneControls : CanvasLayer
         Refresh();
         ApplyEffectsToTree();
         FontScale.Attach(GetTree());
+        _lastPollUsec = Time.GetTicksUsec();
+        GetTree().ProcessFrame += OnFrame;
     }
 
-    public override void _ExitTree()
+    private void OnExit()
     {
         if (GetTree() != null)
+        {
             GetTree().NodeAdded -= OnNodeAdded;
+            GetTree().ProcessFrame -= OnFrame;
+        }
         if (ReferenceEquals(_current, this))
             _current = null;
     }
@@ -186,13 +201,16 @@ internal sealed partial class PhoneControls : CanvasLayer
         return button;
     }
 
-    // Left edge, low: where a thumb rests in landscape and the game has the least UI.
+    // Left edge, upper middle: clear of the game's Back button (left edge, ~70% down), the energy
+    // orb and the draw pile (lower left) and the top bar.
     private void Layout()
     {
         var size = GetViewport().GetVisibleRect().Size;
-        _rightClick.Position = new Vector2(16, size.Y * 0.62f);
-        _reaction.Position = new Vector2(16, size.Y * 0.62f - 88);
-        _reactionRow.Position = new Vector2(100, size.Y * 0.62f - 88);
+        _catcher.Position = Vector2.Zero;
+        _catcher.Size = size;
+        _rightClick.Position = new Vector2(16, size.Y * 0.30f);
+        _reaction.Position = new Vector2(16, size.Y * 0.30f + 88);
+        _reactionRow.Position = new Vector2(100, size.Y * 0.30f + 88);
     }
 
     private void Refresh()
@@ -205,15 +223,18 @@ internal sealed partial class PhoneControls : CanvasLayer
     }
 
     private void UpdateArmedLook()
-        => _rightClick.SelfModulate = _armed ? new Color(1f, 0.75f, 0.2f) : new Color(1, 1, 1, 0.8f);
-
-    public override void _Process(double delta)
     {
-        // The reaction button follows whether a multiplayer run is active.
-        _sincePoll += delta;
-        if (_sincePoll < 0.5)
+        _rightClick.SelfModulate = _armed ? new Color(1f, 0.75f, 0.2f) : new Color(1, 1, 1, 0.8f);
+        _catcher.Visible = _armed;
+    }
+
+    // The reaction button follows whether a multiplayer run is active (checked twice a second).
+    private void OnFrame()
+    {
+        var now = Time.GetTicksUsec();
+        if (now - _lastPollUsec < 500_000)
             return;
-        _sincePoll = 0;
+        _lastPollUsec = now;
         UpdateReactionVisibility();
     }
 
@@ -237,33 +258,34 @@ internal sealed partial class PhoneControls : CanvasLayer
         }
     }
 
-    // Turns the armed tap into a right click: the left press/release Godot made from the touch is
-    // swallowed and sent again as the right button at the same place.
-    public override void _Input(InputEvent inputEvent)
+    // The armed tap: the catcher takes the left press and release the touch made (the game never
+    // sees them) and, on release, sends a right press and release at the same place.
+    private void OnCatcherInput(InputEvent inputEvent)
     {
         if (inputEvent is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse)
             return;
-        if (!_armed && !_convertingPress)
-            return;
-        // Taps on our own buttons stay normal taps.
-        if (mouse.Pressed && (_rightClick.GetGlobalRect().HasPoint(mouse.Position)
-            || (_reaction.Visible && _reaction.GetGlobalRect().HasPoint(mouse.Position))))
-            return;
-        GetViewport().SetInputAsHandled();
-        var right = (InputEventMouseButton)mouse.Duplicate();
-        right.ButtonIndex = MouseButton.Right;
-        right.ButtonMask = mouse.Pressed ? MouseButtonMask.Right : 0;
-        Input.ParseInputEvent(right);
+        _catcher.AcceptEvent();
         if (mouse.Pressed)
+            return;
+        var position = _catcher.GetGlobalTransform() * mouse.Position;
+        _armed = false; // one tap per arming
+        UpdateArmedLook(); // hides the catcher, so the right click reaches the game
+        PatchHelper.Log($"[Controls] Right click at {position.X:0},{position.Y:0}");
+        SendRightButton(position, true);
+        SendRightButton(position, false);
+    }
+
+    private static void SendRightButton(Vector2 position, bool pressed)
+    {
+        var right = new InputEventMouseButton
         {
-            _convertingPress = true;
-        }
-        else
-        {
-            _convertingPress = false;
-            _armed = false; // one tap per arming
-            UpdateArmedLook();
-        }
+            ButtonIndex = MouseButton.Right,
+            Pressed = pressed,
+            ButtonMask = pressed ? MouseButtonMask.Right : 0,
+            Position = position,
+            GlobalPosition = position,
+        };
+        Input.ParseInputEvent(right);
     }
 
     private void ToggleReactionRow()
@@ -354,10 +376,24 @@ internal sealed partial class PhoneControls : CanvasLayer
 
     private static void ApplyEffects(Node node)
     {
-        // The game's own ratio is remembered the first time, so going back to 100% restores it.
-        if (!node.HasMeta(OriginalRatioMeta))
-            node.SetMeta(OriginalRatioMeta, node.Get("amount_ratio"));
-        var original = (float)node.GetMeta(OriginalRatioMeta).AsDouble();
-        node.Set("amount_ratio", original * (_effectsPercent / 100f));
+        var scale = _effectsPercent / 100f;
+        // The game's own value is remembered the first time, so going back to 100% restores it.
+        if (node is GpuParticles2D gpu)
+        {
+            if (!gpu.HasMeta(OriginalRatioMeta))
+                gpu.SetMeta(OriginalRatioMeta, gpu.AmountRatio);
+            gpu.AmountRatio = (float)gpu.GetMeta(OriginalRatioMeta).AsDouble() * scale;
+        }
+        else if (node is CpuParticles2D cpu)
+        {
+            // CPUParticles2D has no amount_ratio (reading it gave null, and a null meta is not
+            // stored, so the next GetMeta failed): scale the particle count instead. At least 1,
+            // Godot's minimum; changed only when different, since setting it restarts the emitter.
+            if (!cpu.HasMeta(OriginalRatioMeta))
+                cpu.SetMeta(OriginalRatioMeta, cpu.Amount);
+            var amount = Math.Max(1, (int)Math.Round((int)cpu.GetMeta(OriginalRatioMeta) * scale));
+            if (cpu.Amount != amount)
+                cpu.Amount = amount;
+        }
     }
 }

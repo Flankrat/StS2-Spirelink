@@ -20,6 +20,10 @@ internal static class GraphicsSettingsPatches
     private const string FpsPaginatorType = "MegaCrit.Sts2.Core.Nodes.Screens.Settings.NFpsPaginator";
     private const string RowsName = "SpirelinkPerformanceSettings";
 
+    // The font of the game's own settings labels, so our rows look like the rest of the menu
+    // (null: Godot's default font).
+    private static Font _gameFont;
+
     internal static void Apply(Harmony harmony)
     {
         var assembly = typeof(NGame).Assembly;
@@ -117,6 +121,7 @@ internal static class GraphicsSettingsPatches
             var content = panel == null ? null : AccessTools.Property(panel.GetType(), "Content")?.GetValue(panel) as Node;
             if (content == null || content.GetNodeOrNull(RowsName) != null)
                 return;
+            _gameFont = GameLabelFont(content);
             var rows = BuildRows();
             content.AddChild(rows);
             var reset = content.GetNodeOrNull("ResetGraphics");
@@ -129,6 +134,25 @@ internal static class GraphicsSettingsPatches
         {
             PatchHelper.Log("[Graphics] Performance settings not added: " + e.Message);
         }
+    }
+
+    // The font of the first game label in the panel (e.g. "VSync").
+    private static Font GameLabelFont(Node content)
+    {
+        foreach (var node in content.FindChildren("*", "Label", true, false))
+        {
+            if (node is Label label)
+                return label.GetThemeFont("font");
+        }
+        return null;
+    }
+
+    // Our text in the game's font at a given size.
+    private static void Style(Control control, int size)
+    {
+        if (_gameFont != null)
+            control.AddThemeFontOverride("font", _gameFont);
+        control.AddThemeFontSizeOverride("font_size", size);
     }
 
     private static VBoxContainer BuildRows()
@@ -161,9 +185,9 @@ internal static class GraphicsSettingsPatches
     {
         var header = new HBoxContainer();
         var title = new Label { Text = text, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        title.AddThemeFontSizeOverride("font_size", 28);
+        Style(title, 28);
         var value = new Label { Text = current + "%" };
-        value.AddThemeFontSizeOverride("font_size", 28);
+        Style(value, 28);
         header.AddChild(title);
         header.AddChild(value);
         rows.AddChild(header);
@@ -177,8 +201,19 @@ internal static class GraphicsSettingsPatches
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
         rows.AddChild(slider);
-        var hint = new Label { Text = help, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        hint.AddThemeFontSizeOverride("font_size", 20);
+        // One line, no wrapping: a wrapping label reports a very tall minimum size while the panel
+        // is first laid out (width still ~0), and the game's settings panel sizes its scroll range
+        // from that once (NSettingsPanel.RefreshSize), which left a long empty area below the
+        // settings. Overlong text ends in "..." instead.
+        var hint = new Label
+        {
+            Text = help,
+            AutowrapMode = TextServer.AutowrapMode.Off,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+            ClipText = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        };
+        Style(hint, 20);
         rows.AddChild(hint);
         var revision = 0;
         slider.ValueChanged += selected =>
@@ -196,7 +231,7 @@ internal static class GraphicsSettingsPatches
     private static CheckButton Toggle(string text, bool on, Action<bool> changed)
     {
         var toggle = new CheckButton { Text = text, ButtonPressed = on, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        toggle.AddThemeFontSizeOverride("font_size", 28);
+        Style(toggle, 28);
         toggle.Toggled += changed.Invoke;
         return toggle;
     }

@@ -35,7 +35,11 @@ internal sealed partial class BranchSwitchOffer : CanvasLayer
             var branch = BranchToOffer(info);
             if (branch == null || Engine.GetMainLoop() is not SceneTree tree)
                 return;
-            tree.Root.CallDeferred(Node.MethodName.AddChild, new BranchSwitchOffer { _branch = branch, Layer = 130, Name = "SpirelinkBranchSwitchOffer" });
+            var offer = new BranchSwitchOffer { _branch = branch, Layer = 130, Name = "SpirelinkBranchSwitchOffer" };
+            // Ready event, not a _Ready override: Godot calls no overrides on this assembly's
+            // classes (no Godot source generators), see PerformanceMonitor.Attach.
+            offer.Ready += offer.OnReady;
+            tree.Root.CallDeferred(Node.MethodName.AddChild, offer);
         }
         catch (Exception e)
         {
@@ -43,7 +47,7 @@ internal sealed partial class BranchSwitchOffer : CanvasLayer
         }
     }
 
-    public override void _Ready()
+    private void OnReady()
     {
         var size = GetViewport().GetVisibleRect().Size;
         var panel = new PanelContainer { Position = new Vector2(size.X * 0.2f, size.Y * 0.78f), CustomMinimumSize = new Vector2(size.X * 0.6f, 0) };

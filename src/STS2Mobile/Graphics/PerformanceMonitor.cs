@@ -32,6 +32,7 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
     private double _sinceOverlay;
     private double _sinceLog;
     private StreamWriter _log;
+    private ulong _lastFrameUsec;
 
     internal static bool OverlayEnabled
     {
@@ -118,29 +119,45 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
             return;
         // Above the game's own layers; keeps counting while the game is paused.
         _current = new PerformanceMonitor { Name = "SpirelinkPerformanceMonitor", Layer = 128, ProcessMode = ProcessModeEnum.Always };
+        // Events, not _Ready/_Process/_ExitTree overrides: this assembly has no Godot source
+        // generators, so Godot never calls overrides on our node classes (found on a phone,
+        // Dec 7 2026: the overlay's _Ready never ran). RenderScale works the same way.
+        _current.Ready += _current.OnReady;
+        _current.TreeExiting += _current.OnExit;
         root.CallDeferred(Node.MethodName.AddChild, _current);
     }
 
-    public override void _Ready()
+    private void OnReady()
     {
+        PatchHelper.Log("[Graphics] Performance monitor ready");
         Load();
         _label = new Label
         {
-            Position = new Vector2(12, 12),
             MouseFilter = Control.MouseFilterEnum.Ignore, // never takes touches from the game
+            HorizontalAlignment = HorizontalAlignment.Right,
         };
+        // Top right, below the game's top bar: the top left has the menu's profile button and the
+        // combat top bar. The label grows to the left from the right edge.
+        _label.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+        _label.GrowHorizontal = Control.GrowDirection.Begin;
+        _label.OffsetRight = -16;
+        _label.OffsetTop = GetViewport().GetVisibleRect().Size.Y * 0.08f;
         _label.AddThemeFontSizeOverride("font_size", 22);
         _label.AddThemeColorOverride("font_color", new Color(1, 1, 1));
         _label.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0));
         _label.AddThemeConstantOverride("outline_size", 6);
         AddChild(_label);
         ApplySettings();
+        // Every frame, also while the game is paused (process_frame is emitted regardless).
+        _lastFrameUsec = Time.GetTicksUsec();
+        GetTree().ProcessFrame += OnFrame;
     }
 
     private void ApplySettings()
     {
+        if (_label == null)
+            return; // not in the tree yet: OnReady applies them
         _label.Visible = _overlay;
-        SetProcess(_overlay || _frameLog);
         if (_frameLog && _log == null)
             OpenLog();
         else if (!_frameLog && _log != null)
@@ -150,8 +167,14 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
         _sinceOverlay = _sinceLog = 0;
     }
 
-    public override void _Process(double delta)
+    // Frame time measured here, since there is no _Process delta without an override.
+    private void OnFrame()
     {
+        var now = Time.GetTicksUsec();
+        var delta = (now - _lastFrameUsec) / 1_000_000.0;
+        _lastFrameUsec = now;
+        if (!_overlay && !_frameLog)
+            return;
         var ms = delta * 1000.0;
         if (_overlay)
         {
@@ -229,8 +252,9 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
         }
     }
 
-    public override void _ExitTree()
+    private void OnExit()
     {
+        GetTree().ProcessFrame -= OnFrame;
         CloseLog();
         if (ReferenceEquals(_current, this))
             _current = null;

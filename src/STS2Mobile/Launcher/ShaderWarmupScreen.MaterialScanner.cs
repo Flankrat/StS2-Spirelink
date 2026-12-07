@@ -330,7 +330,7 @@ internal sealed partial class ShaderWarmupScreen
 
                 if ((index + 1) % 32 == 0)
                 {
-                    progress.ShowMaterialsFound(materials.Count);
+                    progress.ReportLooseScanProgress(index + 1, paths.Count);
                     if (!await LauncherAsyncYield.ProcessFrameAsync(tree, deadline))
                     {
                         diagnostics.MarkDeadlineReached();

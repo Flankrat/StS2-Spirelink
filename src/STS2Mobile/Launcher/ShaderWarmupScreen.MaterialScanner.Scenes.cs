@@ -14,7 +14,12 @@ internal sealed partial class ShaderWarmupScreen
             CollectScenePaths(SceneRoot, scenePaths, deadline, diagnostics);
             diagnostics.SceneCount = scenePaths.Count;
             PatchHelper.Log(Message.FoundScenes(scenePaths.Count));
-            for (int i = 0; i < scenePaths.Count; i++)
+            // Scenes are loaded a few at a time. Each load runs on an engine worker thread, and
+            // loading an effect scene is what makes the engine compile its particle shaders, so
+            // several loads in flight let that work use more than one CPU core. Everything
+            // after an "await" here still runs on the main thread, one piece at a time, so the
+            // shared material list needs no locking.
+            for (int i = 0; i < scenePaths.Count; i += ParallelSceneLoads)
             {
                 if (deadline.IsExpired)
                 {
@@ -25,7 +30,11 @@ internal sealed partial class ShaderWarmupScreen
                     return;
                 }
 
-                await ExtractSceneMaterialsAsync(scenePaths[i], materials, tree, deadline, diagnostics);
+                int end = Math.Min(i + ParallelSceneLoads, scenePaths.Count);
+                var batch = new Task[end - i];
+                for (int j = i; j < end; j++)
+                    batch[j - i] = ExtractTimedSceneMaterialsAsync(scenePaths[j], materials, tree, deadline, diagnostics);
+                await Task.WhenAll(batch);
                 if (deadline.IsExpired)
                 {
                     diagnostics.ScannedSceneCount = i;
@@ -34,9 +43,22 @@ internal sealed partial class ShaderWarmupScreen
                     return;
                 }
 
-                diagnostics.ScannedSceneCount = i + 1;
-                await ReportSceneScanProgressIfNeededAsync(tree, progress, i, scenePaths.Count, deadline);
+                diagnostics.ScannedSceneCount = end;
+                await ReportSceneScanProgressIfNeededAsync(tree, progress, end - 1, scenePaths.Count, deadline);
             }
+        }
+
+        // Scenes loaded at the same time. Small on purpose: more would mean more memory in use
+        // at once and more pressure on the graphics driver.
+        private const int ParallelSceneLoads = 4;
+
+        // Same as ExtractSceneMaterialsAsync, but remembers how long the scene took so the
+        // warmup status file can name the slowest ones.
+        private static async Task ExtractTimedSceneMaterialsAsync(string scenePath, WarmupMaterialCollection materials, SceneTree tree, LauncherMonotonicDeadline deadline, ShaderWarmupMaterialScanDiagnostics diagnostics)
+        {
+            var started = System.Environment.TickCount64;
+            await ExtractSceneMaterialsAsync(scenePath, materials, tree, deadline, diagnostics);
+            diagnostics.RecordSceneDuration(scenePath, System.Environment.TickCount64 - started);
         }
 
         private static async Task ExtractSceneMaterialsAsync(string scenePath, WarmupMaterialCollection materials, SceneTree tree, LauncherMonotonicDeadline deadline, ShaderWarmupMaterialScanDiagnostics diagnostics)
@@ -145,7 +167,7 @@ internal sealed partial class ShaderWarmupScreen
             // seconds, and with only the every-50 rule the counter sat at "1000 / 1018" for
             // over a minute and looked frozen.
             var now = System.Environment.TickCount64;
-            if (index % 50 != 0 && now - _lastSceneProgressTick < SceneProgressIntervalMs)
+            if ((index + 1) % 50 >= ParallelSceneLoads && now - _lastSceneProgressTick < SceneProgressIntervalMs)
                 return;
             _lastSceneProgressTick = now;
             progress.ReportSceneScanProgress(index + 1, total);

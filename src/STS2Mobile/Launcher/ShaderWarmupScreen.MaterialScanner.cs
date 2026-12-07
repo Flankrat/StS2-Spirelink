@@ -158,6 +158,7 @@ internal sealed partial class ShaderWarmupScreen
                     $"Scan failures: directories={DirectoryEnumerationFailureCount}; resources={ResourceLoadFailureCount}; scenes={SceneExtractionFailureCount}; properties={PropertyReadFailureCount}",
                 };
                 lines.Add(HardDeadlineReached ? "Scan classification: stopped cooperatively at the hard deadline" : HasFailures ? "Scan classification: completed with scanner failures; see focused logcat for first failure samples" : "Scan classification: completed without scanner failures");
+                lines.AddRange(SlowSceneLines());
                 return lines.ToArray();
             }
 
@@ -187,6 +188,29 @@ internal sealed partial class ShaderWarmupScreen
                 SceneExtractionFailureCount++;
                 if (ShouldLogFailure(ref _sceneExtractionFailuresLogged))
                     PatchHelper.Log(Message.SceneExtractFailed(scenePath, failure));
+            }
+
+            // The slowest scenes of this scan, slowest first, for the status file.
+            private const int MaxSlowScenes = 8;
+            private readonly List<(string Path, long Milliseconds)> _slowScenes = new();
+            private long _sceneLoadMillisecondsTotal;
+
+            internal void RecordSceneDuration(string scenePath, long milliseconds)
+            {
+                _sceneLoadMillisecondsTotal += milliseconds;
+                if (_slowScenes.Count == MaxSlowScenes && milliseconds <= _slowScenes[^1].Milliseconds)
+                    return;
+                _slowScenes.Add((scenePath, milliseconds));
+                _slowScenes.Sort((a, b) => b.Milliseconds.CompareTo(a.Milliseconds));
+                if (_slowScenes.Count > MaxSlowScenes)
+                    _slowScenes.RemoveAt(_slowScenes.Count - 1);
+            }
+
+            private IEnumerable<string> SlowSceneLines()
+            {
+                yield return $"Scan scene load time, summed over scenes: {_sceneLoadMillisecondsTotal} ms";
+                foreach (var (path, milliseconds) in _slowScenes)
+                    yield return $"Slow scene: {milliseconds} ms {path}";
             }
 
             internal void MarkDeadlineReached() => HardDeadlineReached = true;

@@ -580,6 +580,40 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
+	// First line of the override file this app writes, so it never replaces someone else's.
+	private static final String BOOT_SPLASH_OVERRIDE_MARKER = "; Written by StS2 Spirelink";
+
+	/**
+	 * Hides the engine's boot image when the game starts.
+	 *
+	 * Pressing Play restarts the app into the game, and for a moment the engine drew its
+	 * default boot image (the Godot logo) between two of the launcher's own "preparing"
+	 * screens. The engine reads an optional "override.cfg" from the folder of the main pack and
+	 * lets it replace project settings, so this writes one that turns the image off and uses
+	 * the launcher's background colour instead. The launcher's own pack already does the same.
+	 */
+	private void writeBootSplashOverride(File pckFile) {
+		try {
+			File override = new File(pckFile.getParentFile(), "override.cfg");
+			if (override.isFile()) {
+				String existing = readSmallTextFile(override, 4096);
+				if (existing == null || !existing.startsWith(BOOT_SPLASH_OVERRIDE_MARKER)) {
+					Log.i(TAG, "Leaving existing override.cfg untouched");
+					return;
+				}
+			}
+			String content = BOOT_SPLASH_OVERRIDE_MARKER + "\n\n[application]\n\n"
+				+ "boot_splash/show_image=false\n"
+				+ "boot_splash/bg_color=Color(0.039, 0.055, 0.094, 1)\n";
+			try (java.io.FileOutputStream out = new java.io.FileOutputStream(override)) {
+				out.write(content.getBytes(StandardCharsets.UTF_8));
+			}
+		} catch (Exception e) {
+			// Cosmetic only; the game starts the same without it.
+			Log.w(TAG, "Could not write boot splash override", e);
+		}
+	}
+
 	private void configureMonoForEmulator() {
 		// Native x86_64 emulator builds should use the normal Mono execution mode.
 		// Forcing interpreter options here can destabilize Godot's Mono startup.
@@ -992,6 +1026,7 @@ public class GodotApp extends GodotActivity {
 				commands.add("Dummy");
 				Log.i(TAG, "Using dummy audio driver for x86 emulator");
 			}
+			writeBootSplashOverride(pckFile);
 			commands.add("--main-pack");
 			commands.add(pckFile.getAbsolutePath());
 			Log.i(TAG, "Loading PCK from: " + pckFile.getAbsolutePath());

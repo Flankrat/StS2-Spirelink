@@ -15,9 +15,6 @@
     <Reference Include="0Harmony">
       <HintPath>../../upstream/godot-export/.godot/mono/publish/arm64/0Harmony.dll</HintPath>
     </Reference>
-    <Reference Include="GodotSharp">
-      <HintPath>../../upstream/godot-export/.godot/mono/publish/arm64/GodotSharp.dll</HintPath>
-      <Private>true</Private>
-    </Reference>
+    <PackageReference Include="GodotSharp" Version="4.5.1" />
   </ItemGroup>
 </Project>

@@ -9,10 +9,6 @@
       <HintPath>../../upstream/godot-export/.godot/mono/publish/arm64/0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="GodotSharp">
-      <HintPath>../../upstream/godot-export/.godot/mono/publish/arm64/GodotSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
     <Reference Include="sts2">
       <HintPath>../../upstream/godot-export/.godot/mono/publish/arm64/sts2.dll</HintPath>
       <Private>false</Private>
@@ -23,5 +19,9 @@
     <EmbeddedResource Include="../../android/assets/dotnet_bcl/mono-runtime-build.json" LogicalName="STS2Mobile.MonoRuntimeBuild" />
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
     <PackageReference Include="SteamKit2" Version="3.4.0" />
+    <!-- Godot's own C# API (MIT), from NuGet instead of the game's folder: the same file byte for
+         byte (SHA-256 0e4897ec...139289 for 4.5.1), so the APK ships nothing taken from the game
+         install. Must match the engine version (4.5.1). -->
+    <PackageReference Include="GodotSharp" Version="4.5.1" />
   </ItemGroup>
 </Project>

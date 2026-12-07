@@ -1266,9 +1266,10 @@ public class GodotApp extends GodotActivity {
 	//
 	// How: the render thread still runs "events" queued on it while paused (see the engine's
 	// VkThread.run). While a warmup asks for it and the app is paused, this queues one event at a
-	// time that calls RenderingServer.force_sync. On the render thread that empties the command
-	// queue, which starts the queued shader compiles, without drawing anything (no screen exists
-	// while paused, so drawing is exactly what must not happen).
+	// time that empties the engine's two work queues (EnginePump): rendering commands, which
+	// start the queued shader compiles, and deferred calls, which resource loads finished on
+	// another thread wait for. Nothing is drawn (no screen exists while paused, so drawing is
+	// exactly what must not happen).
 
 	// Pause between two pump events, so the render thread is not kept busy for nothing.
 	private static final long BACKGROUND_PUMP_INTERVAL_MS = 50L;
@@ -1316,7 +1317,11 @@ public class GodotApp extends GodotActivity {
 			godot.runOnRenderThread(() -> {
 				try {
 					if (backgroundPumpActive) {
-						org.godotengine.godot.variant.Callable.call(target, "force_sync");
+						// Both queues (rendering commands and deferred calls); an engine without
+						// the Spirelink patch only offers the rendering one.
+						if (!EnginePump.flushPendingWork()) {
+							org.godotengine.godot.variant.Callable.call(target, "force_sync");
+						}
 						backgroundPumpFlushes++;
 						if (backgroundPumpFlushes == 1 || backgroundPumpFlushes % 200 == 0) {
 							Log.i(TAG, "Background shader pump flushes: " + backgroundPumpFlushes);

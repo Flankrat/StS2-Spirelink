@@ -1,0 +1,35 @@
+diff --git a/platform/android/java_godot_lib_jni.cpp b/platform/android/java_godot_lib_jni.cpp
+index c7a549f..0494b7d 100644
+--- a/platform/android/java_godot_lib_jni.cpp
++++ b/platform/android/java_godot_lib_jni.cpp
+@@ -48,6 +48,7 @@
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+ #include "core/input/input.h"
++#include "core/object/message_queue.h"
+ #include "main/main.h"
+ #include "servers/rendering_server.h"
+ 
+@@ -634,4 +635,22 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_isProjectManagerH
+ 	}
+ 	return false;
+ }
++
++// StS2 Spirelink: keeps background work moving while the activity is paused.
++//
++// Off screen the render thread (Godot's main thread on Android) stops running frames, so two
++// queues that only a frame empties stop too: the RenderingServer command queue (shader
++// compiles queued by resource loads) and the main MessageQueue (ResourceLoader::load_threaded_get
++// on a non-main thread pushes a call there and waits for it). The app calls this from an event
++// queued on the render thread, which still runs events while paused, to empty both without
++// drawing. Bound to the app's own Java class, so no change to the Godot Java library is needed.
++JNIEXPORT void JNICALL Java_com_game_sts2launcher_EnginePump_nativeFlushPendingWork(JNIEnv *env, jclass clazz) {
++	if (step.get() <= STEP_SETUP || !Thread::is_main_thread()) {
++		return; // Too early, or not on the thread that owns these queues.
++	}
++	RenderingServer::get_singleton()->sync();
++	MessageQueue::get_main_singleton()->flush();
++	// Calls run by the flush may have queued more rendering commands.
++	RenderingServer::get_singleton()->sync();
++}
+ }

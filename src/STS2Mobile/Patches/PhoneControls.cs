@@ -16,6 +16,7 @@ namespace STS2Mobile.Patches;
 //   here a tap shows the game's eight reactions in a row and a tap on one sends it, through the
 //   game's own NReactionContainer.DoLocalReaction (so other players see it as usual).
 // - Effects: scales how many particles every emitter spawns (100% = the game's own amount).
+// - Text size: see FontScale.
 //
 // Settings are in user://spirelink_controls.cfg and in Settings > Graphics (GraphicsSettingsPatches).
 internal sealed partial class PhoneControls : CanvasLayer
@@ -28,6 +29,7 @@ internal sealed partial class PhoneControls : CanvasLayer
     private static bool _rightClickButton = true;
     private static bool _reactionButton = true;
     private static int _effectsPercent = 100;
+    private static int _fontPercent = 100;
 
     private Button _rightClick;
     private Button _reaction;
@@ -40,6 +42,7 @@ internal sealed partial class PhoneControls : CanvasLayer
     internal static bool RightClickButton { get { Load(); return _rightClickButton; } }
     internal static bool ReactionButton { get { Load(); return _reactionButton; } }
     internal static int EffectsPercent { get { Load(); return _effectsPercent; } }
+    internal static int FontPercent { get { Load(); return _fontPercent; } }
 
     private static string SettingsPath => ProjectSettings.GlobalizePath("user://" + SettingsFile);
 
@@ -65,6 +68,8 @@ internal sealed partial class PhoneControls : CanvasLayer
                     _reactionButton = value == "1";
                 else if (key == "effects_percent" && int.TryParse(value, out var percent))
                     _effectsPercent = Math.Clamp(percent, 0, 100);
+                else if (key == "font_percent" && int.TryParse(value, out var font))
+                    _fontPercent = FontScale.Clamp(font);
             }
         }
         catch (Exception e)
@@ -78,7 +83,7 @@ internal sealed partial class PhoneControls : CanvasLayer
         try
         {
             File.WriteAllText(SettingsPath,
-                $"right_click_button={(_rightClickButton ? 1 : 0)}\nreaction_button={(_reactionButton ? 1 : 0)}\neffects_percent={_effectsPercent}\n");
+                $"right_click_button={(_rightClickButton ? 1 : 0)}\nreaction_button={(_reactionButton ? 1 : 0)}\neffects_percent={_effectsPercent}\nfont_percent={_fontPercent}\n");
         }
         catch (Exception e)
         {
@@ -113,6 +118,15 @@ internal sealed partial class PhoneControls : CanvasLayer
             _current.ApplyEffectsToTree();
     }
 
+    internal static void SetFontPercent(int percent)
+    {
+        Load();
+        _fontPercent = FontScale.Clamp(percent);
+        Save();
+        if (GodotObject.IsInstanceValid(_current))
+            FontScale.ApplyToTree(_current.GetTree());
+    }
+
     internal static void Attach(Window root)
     {
         if (GodotObject.IsInstanceValid(_current) || root == null)
@@ -143,6 +157,7 @@ internal sealed partial class PhoneControls : CanvasLayer
         Layout();
         Refresh();
         ApplyEffectsToTree();
+        FontScale.Attach(GetTree());
     }
 
     public override void _ExitTree()

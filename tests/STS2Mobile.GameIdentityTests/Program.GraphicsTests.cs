@@ -28,5 +28,12 @@ internal static partial class Program
         Equal(40.0, summary.WorstMs, "Worst frame");
         Equal(0, PerformanceMath.Summarize(frames, 1.0, 30).SlowFrames, "At 30 FPS a 40 ms frame is on time");
         Equal(0, PerformanceMath.Summarize(new double[0], 1.0, 60).Frames, "Empty window");
+
+        // Text size: 10% steps between 80% and 150%; sizes round and never reach 0.
+        Equal(150, FontScale.Clamp(200), "Text size capped at 150%");
+        Equal(80, FontScale.Clamp(10), "Text size at least 80%");
+        Equal(120, FontScale.Clamp(118), "10% steps");
+        Equal(30, FontScale.Scaled(24, 125), "24 px at 125%");
+        Equal(1, FontScale.Scaled(1, 80), "Never below 1 px");
     }
 }

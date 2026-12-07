@@ -144,6 +144,10 @@ internal static class GraphicsSettingsPatches
             "How many particles effects spawn. Lower helps busy fights; 100% is the original.",
             PhoneControls.SetEffectsPercent);
 
+        AddSlider(rows, "Text size", PhoneControls.FontPercent, FontScale.MinPercent, FontScale.MaxPercent, 10,
+            "Makes the game's text bigger without changing the layout. Text still fits its box.",
+            PhoneControls.SetFontPercent);
+
         rows.AddChild(Toggle("Right-click button", PhoneControls.RightClickButton, PhoneControls.SetRightClickButton));
         rows.AddChild(Toggle("Reaction button (multiplayer)", PhoneControls.ReactionButton, PhoneControls.SetReactionButton));
         rows.AddChild(Toggle("Performance overlay", PerformanceMonitor.OverlayEnabled, PerformanceMonitor.SetOverlay));

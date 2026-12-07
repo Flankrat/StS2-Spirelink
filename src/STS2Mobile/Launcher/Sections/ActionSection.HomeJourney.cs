@@ -80,11 +80,11 @@ internal sealed partial class ActionSection
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
         group.AddThemeConstantOverride(LauncherViewLayoutMetrics.ThemeSeparation, LauncherViewLayoutMetrics.ScaleInt(6, _scale));
-        var title = new StyledLabel("Selected version redownload", _scale, fontSize: _compact ? LauncherSectionMetrics.CompactVersionSummaryFontSize : LauncherSectionMetrics.ProgressFontSize, align: HorizontalAlignment.Left);
+        var title = new StyledLabel("Selected version repair", _scale, fontSize: _compact ? LauncherSectionMetrics.CompactVersionSummaryFontSize : LauncherSectionMetrics.ProgressFontSize, align: HorizontalAlignment.Left);
         title.Name = "SelectedVersionRepairLabel";
         title.AddThemeColorOverride(LauncherViewLayoutMetrics.ThemeFontColor, LauncherComponentTheme.TextSecondary);
         group.AddChild(title);
-        var guidance = new StyledLabel("Redownload removes only the selected version's downloaded files. Saves and other versions stay in place.", _scale, fontSize: _compact ? 14 : 15, align: HorizontalAlignment.Left)
+        var guidance = new StyledLabel("Verify checks every file against Steam and downloads only the damaged or missing parts. Redownload removes the selected version's files and downloads them all again. Saves and other versions stay in place.", _scale, fontSize: _compact ? 14 : 15, align: HorizontalAlignment.Left)
         {
             Name = "SelectedVersionRepairGuidance",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -98,6 +98,15 @@ internal sealed partial class ActionSection
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
         actions.AddThemeConstantOverride(LauncherViewLayoutMetrics.ThemeSeparation, LauncherViewLayoutMetrics.ScaleInt(6, _scale));
+        // Verify first: it is the cheap fix, and it only replaces what is actually damaged.
+        var verify = _compact
+            ? AddCompactSupportToolButton(actions, "Verify game files", _scale, () => VerifyFilesPressed?.Invoke())
+            : AddSecondaryHiddenButton(actions, "Verify game files", _scale, () => VerifyFilesPressed?.Invoke());
+        verify.Name = "VerifyGameFiles";
+        verify.AccessibilityName = "Verify game files";
+        verify.Visible = _redownloadButton.Visible;
+        // Shown whenever Redownload is (an installed version is selected).
+        _redownloadButton.VisibilityChanged += () => verify.Visible = _redownloadButton.Visible;
         MoveTo(actions, _redownloadButton);
         group.AddChild(actions);
         return group;

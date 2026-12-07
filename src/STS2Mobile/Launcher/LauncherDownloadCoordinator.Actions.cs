@@ -58,6 +58,26 @@ internal sealed partial class LauncherDownloadCoordinator
         _ = DownloadAsync();
     }
 
+    // Verify = the normal download run on an installed version. The chunk transfer hashes every
+    // installed file against Steam's manifest (DepotChunkTransfer: VerifyFileHash), keeps the ones
+    // that match, and rebuilds the rest from the verified good chunks of the old files plus only
+    // the missing chunks from Steam. So nothing is deleted first and only damage is downloaded.
+    internal void VerifyFilesPressed()
+    {
+        if (_model.SelectedVersionOperationIsRunning)
+            return;
+        _view.ShowConfirmation(
+            "Check every file of the selected version against Steam? Damaged or missing parts are downloaded again; files that are fine stay as they are. This reads the whole game once, so it takes a few minutes.",
+            () =>
+            {
+                PatchHelper.Log("[Launcher] Verify game files requested for " + LauncherPreferences.ReadGameBranch());
+                DownloadPressed();
+            },
+            "Verify files",
+            "Cancel"
+        );
+    }
+
     internal void RedownloadPressed()
         => _view.ShowConfirmation(
             RedownloadConfirmationMessage,

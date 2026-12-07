@@ -5,6 +5,7 @@
 #   --work DIR   scratch folder for downloads and builds (default: ./build/steam-p2p)
 #   --out DIR    where libsts2_gns.so is copied (default: android/libs/release/arm64-v8a)
 #   --jobs N     parallel compile jobs (default: all cores)
+#   --symbols DIR  also keep the unstripped library in DIR/<build id>/arm64-v8a/ (for Sentry)
 #   --help       show this text
 #
 # Runs on Linux (or WSL). Needs: bash, curl, unzip, tar, git, cmake >= 3.24, ninja, make, perl,
@@ -36,12 +37,14 @@ REPO="$(cd "$HERE/../.." && pwd)"
 WORK="$REPO/build/steam-p2p"
 OUT="$REPO/android/libs/release/$ABI"
 JOBS="$(nproc)"
+SYMBOLS=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --work) WORK="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
     --jobs) JOBS="$2"; shift 2 ;;
+    --symbols) SYMBOLS="$2"; shift 2 ;;
     --help|-h) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -146,6 +149,14 @@ cmake --build "$WORK/gns-android" --target sts2_gns -j "$JOBS" >> "$WORK/gns.log
 
 mkdir -p "$OUT"
 "$NDK_BIN/llvm-strip" --strip-unneeded -o "$OUT/libsts2_gns.so" "$WORK/gns-android/libsts2_gns.so"
+# The APK gets the stripped library; the unstripped one has the same build ID, so Sentry can use
+# it to name the functions in native crash reports.
+if [[ -n "$SYMBOLS" ]]; then
+  BUILD_ID="$("$NDK_BIN/llvm-readelf" -n "$WORK/gns-android/libsts2_gns.so" | awk '/Build ID/{print $3}')"
+  mkdir -p "$SYMBOLS/$BUILD_ID/$ABI"
+  cp "$WORK/gns-android/libsts2_gns.so" "$SYMBOLS/$BUILD_ID/$ABI/libsts2_gns.so"
+  log "Symbols kept: $SYMBOLS/$BUILD_ID/$ABI"
+fi
 
 # Checks: 16 KB page alignment (Android 15+ devices) and the exported entry points.
 if "$NDK_BIN/llvm-readelf" -lW "$OUT/libsts2_gns.so" | awk '$1=="LOAD" && $NF!="0x4000"{bad=1} END{exit bad}'; then

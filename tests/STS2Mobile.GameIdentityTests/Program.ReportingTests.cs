@@ -108,6 +108,14 @@ internal static partial class Program
     // can symbolicate later (addresses + library images with debug ids).
     private static void NativeCrashReportsBecomeNativeEvents()
     {
+        // The engine library built Dec 7 2026 (build ID 94fe636b308fb03a): sentry-cli
+        // "debug-files check" reports debug ID 6b63fe94-8f30-3ab0-0000-000000000000 for the
+        // uploaded symbols, so crash reports must name the same one or Sentry cannot match them.
+        Equal("6b63fe94-8f30-3ab0-0000-000000000000", NativeCrashInfo.DebugIdFromBuildId("94fe636b308fb03a"),
+            "Debug ID matches sentry-cli for an 8-byte build ID");
+        Equal("7a9e3535-474f-a846-ed37-4bb3c06a9be7", NativeCrashInfo.DebugIdFromBuildId("35359e7a4f4746a8ed374bb3c06a9be7ee5d2e09"),
+            "Debug ID matches sentry-cli for a 20-byte build ID (libsts2_gns.so)");
+
         var root = Path.Combine(Path.GetTempPath(), "spirelink-native-test-" + Guid.NewGuid().ToString("N"));
         var folder = Path.Combine(root, CrashReportStore.FolderName);
         Directory.CreateDirectory(folder);

@@ -17,6 +17,11 @@ internal sealed partial class LauncherView
         remove => Download.PauseRequested -= value;
     }
     private ActionSection Actions { get; }
+    internal event Action VerifyFilesRequested
+    {
+        add => Actions.VerifyFilesPressed += value;
+        remove => Actions.VerifyFilesPressed -= value;
+    }
     internal event Action SaveRestoreRequested
     {
         add => Actions.SaveRestorePressed += value;

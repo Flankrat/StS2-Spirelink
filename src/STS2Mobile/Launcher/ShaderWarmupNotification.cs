@@ -29,6 +29,15 @@ internal static class ShaderWarmupNotification
         Send("shaders", percent, text);
     }
 
+    // The scan half is done. The rest needs the app on screen, so say so; if the app is on
+    // screen, the compile progress replaces this text within a second.
+    internal static void ScanFinished()
+    {
+        _lastProgressTick = Environment.TickCount64;
+        _shown = true;
+        Send("shaders", 50, "Scan done. Open StS2 Spirelink to finish.");
+    }
+
     // Removes the notification when the warmup ends, whichever way it ended.
     internal static void Clear()
     {

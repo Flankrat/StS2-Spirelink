@@ -1241,6 +1241,8 @@ public class GodotApp extends GodotActivity {
 			launcherImeController.onResume();
 		}
 		recordAppLifecycleEvent("activity onResume");
+		// On screen again: the engine's own frames flush the shader queue from here on.
+		backgroundPumpActive = false;
 	}
 
 	@Override
@@ -1252,6 +1254,84 @@ public class GodotApp extends GodotActivity {
 			launcherImeController.onPause();
 		}
 		super.onPause();
+		startBackgroundPumpIfRequested();
+	}
+
+	// ---- Background shader pump -------------------------------------------------------------
+	//
+	// Why: the engine only runs while the app is on screen. Off screen its render thread stops
+	// drawing frames, and with it stops working through the queue of rendering commands that
+	// resource loads add. Shader compiles sit in that queue, so the shader warmup stalled the
+	// moment the player switched away.
+	//
+	// How: the render thread still runs "events" queued on it while paused (see the engine's
+	// VkThread.run). While a warmup asks for it and the app is paused, this queues one event at a
+	// time that calls RenderingServer.force_sync. On the render thread that empties the command
+	// queue, which starts the queued shader compiles, without drawing anything (no screen exists
+	// while paused, so drawing is exactly what must not happen).
+
+	// Pause between two pump events, so the render thread is not kept busy for nothing.
+	private static final long BACKGROUND_PUMP_INTERVAL_MS = 50L;
+	// Instance id of the RenderingServer object, set by C#; 0 = no warmup wants the pump.
+	private volatile long backgroundPumpTargetId;
+	private volatile boolean backgroundPumpActive;
+	private volatile boolean backgroundPumpEventInFlight;
+	// Count of completed flushes, for the log (proves the pump runs while off screen).
+	private volatile int backgroundPumpFlushes;
+	private final android.os.Handler backgroundPumpHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+	private final Runnable backgroundPumpTick = this::backgroundPumpTick;
+
+	/** Called from C# when a shader warmup starts (target id) and ends (0). */
+	public void setBackgroundEnginePump(long renderingServerId) {
+		backgroundPumpTargetId = renderingServerId;
+		if (renderingServerId == 0L) {
+			backgroundPumpActive = false;
+		} else if ("paused".equals(handoffActivityLifecycle) || "stopped".equals(handoffActivityLifecycle)) {
+			// Requested while already off screen.
+			runOnUiThread(this::startBackgroundPumpIfRequested);
+		}
+	}
+
+	private void startBackgroundPumpIfRequested() {
+		if (backgroundPumpTargetId == 0L || backgroundPumpActive) {
+			return;
+		}
+		backgroundPumpActive = true;
+		Log.i(TAG, "Background shader pump started");
+		backgroundPumpHandler.post(backgroundPumpTick);
+	}
+
+	private void backgroundPumpTick() {
+		long target = backgroundPumpTargetId;
+		if (!backgroundPumpActive || target == 0L) {
+			backgroundPumpActive = false;
+			Log.i(TAG, "Background shader pump stopped");
+			return;
+		}
+		org.godotengine.godot.Godot godot = getGodot();
+		// One event in flight at a time: a flush can take a second when it compiles shaders,
+		// and piling up events behind it would only make the render thread busier on return.
+		if (godot != null && !backgroundPumpEventInFlight) {
+			backgroundPumpEventInFlight = true;
+			godot.runOnRenderThread(() -> {
+				try {
+					if (backgroundPumpActive) {
+						org.godotengine.godot.variant.Callable.call(target, "force_sync");
+						backgroundPumpFlushes++;
+						if (backgroundPumpFlushes == 1 || backgroundPumpFlushes % 200 == 0) {
+							Log.i(TAG, "Background shader pump flushes: " + backgroundPumpFlushes);
+						}
+					}
+				} catch (Throwable t) {
+					// Never let the pump take the app down; stop it instead.
+					Log.w(TAG, "Background shader pump call failed; stopping the pump", t);
+					backgroundPumpActive = false;
+				} finally {
+					backgroundPumpEventInFlight = false;
+				}
+			});
+		}
+		backgroundPumpHandler.postDelayed(backgroundPumpTick, BACKGROUND_PUMP_INTERVAL_MS);
 	}
 
 	@Override

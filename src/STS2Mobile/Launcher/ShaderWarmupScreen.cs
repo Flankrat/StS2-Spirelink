@@ -79,7 +79,17 @@ internal sealed partial class ShaderWarmupScreen : Control
         progress.ShowScanning();
         WriteWarmupStatus("waiting-post-draw", "Waiting before shader resource scan");
         await WaitPostDrawAsync(deadline);
-        var materials = await ShaderWarmupMaterialScanner.CollectAsync(tree, progress, deadline);
+        // The scan runs on its own thread, so it keeps going while the app is off screen; the
+        // pump lets the engine start the shader compiles that the scan's loads queue up.
+        SetBackgroundEnginePump(true);
+        var materials = await BackgroundWorkThread.Run("ShaderWarmupScan", async () =>
+        {
+            // No scene tree here: its frames stop off screen. Waits use short sleeps instead.
+            var scan = await ShaderWarmupMaterialScanner.CollectAsync(null, progress, deadline);
+            if (!deadline.IsExpired)
+                ShaderWarmupNotification.ScanFinished();
+            return scan;
+        });
         PatchHelper.Log(Message.Collected(materials.Materials.Count));
         WriteWarmupStatus("collected", $"Collected {materials.Materials.Count} unique shader warmup materials", materials.Diagnostics.ToEvidenceLines());
         return materials;
@@ -172,6 +182,22 @@ internal sealed partial class ShaderWarmupScreen : Control
 
     private void RunWarmup() => _ = RunWarmupTaskAsync();
 
+    // Asks the Android side to keep flushing the engine's rendering commands while the app is
+    // off screen (on), or to stop (off). See GodotApp.setBackgroundEnginePump.
+    private static void SetBackgroundEnginePump(bool enabled)
+    {
+        if (!OperatingSystem.IsAndroid())
+            return;
+        try
+        {
+            AndroidGodotAppBridge.SetBackgroundEnginePump(enabled ? RenderingServer.Singleton.GetInstanceId() : 0UL);
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"[ShaderWarmup] Background pump could not be {(enabled ? "started" : "stopped")}: {ex.Message}");
+        }
+    }
+
     // Skip button: ends the warmup's deadline, which every step checks, so the game starts
     // within a frame or two. Nothing is marked complete, so the warmup resumes next start.
     private void OnSkipPressed()
@@ -199,7 +225,8 @@ internal sealed partial class ShaderWarmupScreen : Control
         finally
         {
             _warmupFinished = true;
-            // Finished, cut short or failed: the notification goes away either way.
+            // Finished, cut short or failed: the pump and the notification go away either way.
+            SetBackgroundEnginePump(false);
             ShaderWarmupNotification.Clear();
         }
 

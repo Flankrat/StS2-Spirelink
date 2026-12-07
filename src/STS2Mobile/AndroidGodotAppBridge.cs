@@ -21,6 +21,11 @@ internal static class AndroidGodotAppBridge
     internal static void UpdateDownloadNotification(string state, int percent, string text)
         => CallVoid("updateDownloadNotification", state ?? "clear", percent, text ?? "");
 
+    // Turns the off-screen shader pump on (the RenderingServer's instance id) or off (0).
+    // See GodotApp.setBackgroundEnginePump.
+    internal static void SetBackgroundEnginePump(ulong renderingServerId)
+        => CallVoid("setBackgroundEnginePump", (long)renderingServerId);
+
     internal static void NotifyLauncherFirstFrameReady()
         => CallVoid("notifyLauncherFirstFrameReady");
 

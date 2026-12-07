@@ -31,15 +31,24 @@ internal sealed partial class ShaderWarmupScreen
             internal static ProgressUpdate StatusOnly(string status) => new(status, detail: null, progress: null);
             internal void ApplyTo(ShaderWarmupProgress progress)
             {
+                // The scan reports from the background work thread, but the labels and the bar
+                // are nodes in the scene tree and may only be changed on the engine's thread.
+                var update = this;
+                progress.RunOnOwnerThread(() => update.ApplyToControls(progress));
+                // Same numbers go to the Android notification (scan = 0-50%, compile = 50-100%).
+                // That call is thread-safe, and it is what shows progress while off screen.
+                if (Progress.HasValue)
+                    ShaderWarmupNotification.Progress(Progress.Value, Detail ?? Status ?? "");
+            }
+
+            private void ApplyToControls(ShaderWarmupProgress progress)
+            {
                 if (Progress.HasValue)
                     progress.SetProgress(Progress.Value);
                 if (Status != null)
                     progress.SetStatus(Status);
                 if (Detail != null)
                     progress.SetDetail(Detail);
-                // Same numbers go to the Android notification (scan = 0-50%, compile = 50-100%).
-                if (Progress.HasValue)
-                    ShaderWarmupNotification.Progress(Progress.Value, Detail ?? Status ?? "");
             }
         }
 
@@ -54,6 +63,18 @@ internal sealed partial class ShaderWarmupScreen
         }
 
         internal static ShaderWarmupProgress ForLabels(Label statusLabel, Label detailLabel, ProgressBar progressBar) => new(statusLabel, detailLabel, progressBar);
+
+        // The engine thread this object was made on (it owns the controls).
+        private readonly int _ownerThreadId = System.Environment.CurrentManagedThreadId;
+
+        // Runs now on the owner thread; from any other thread, at the engine's next frame.
+        internal void RunOnOwnerThread(Action action)
+        {
+            if (System.Environment.CurrentManagedThreadId == _ownerThreadId)
+                action();
+            else
+                Callable.From(action).CallDeferred();
+        }
         private void SetStatus(string text) => _statusLabel.Text = text;
         private void SetDetail(string text) => _detailLabel.Text = text;
         private void SetProgress(double progress) => _progressBar.Value = progress;

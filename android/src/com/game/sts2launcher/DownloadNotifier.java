@@ -35,8 +35,8 @@ final class DownloadNotifier {
 	private static final int RESULT_ID = 4202;
 	private static final int PERMISSION_REQUEST_CODE = 4203;
 	private static boolean permissionAsked;
-	/** Shader-compiling notification (first game start); plain notification, no service. */
-	private static final int SHADER_ID = 4204;
+	// Shader warmup state, for the pause watcher. The warmup notification itself uses
+	// PROGRESS_ID, because it is the keep-alive service's notification while it runs.
 	private static volatile boolean shaderActive;
 	private static volatile int shaderPercent;
 	private static boolean pauseWatcherRegistered;
@@ -52,18 +52,24 @@ final class DownloadNotifier {
 		}
 		ensureChannel(manager);
 
-		// Shader compiling has its own notification and never touches the download one.
+		// Shader warmup. It runs in the game process after Play, so it never overlaps a download,
+		// and it borrows the download's keep-alive service: without a foreground service Android
+		// freezes the app seconds after it leaves the screen, and the scan could not continue.
 		if ("shaders".equals(state)) {
 			askForPermissionOnce(activity);
 			watchForAppPause(activity);
 			shaderPercent = percent;
 			shaderActive = true;
-			manager.notify(SHADER_ID, build(context, state, percent, text));
+			Notification notification = build(context, state, percent, text);
+			if (!DownloadKeepAliveService.start(context, notification) || DownloadKeepAliveService.isRunning()) {
+				manager.notify(PROGRESS_ID, notification);
+			}
 			return;
 		}
 		if ("shaders-clear".equals(state)) {
 			shaderActive = false;
-			manager.cancel(SHADER_ID);
+			DownloadKeepAliveService.stop(context);
+			manager.cancel(PROGRESS_ID);
 			return;
 		}
 
@@ -92,9 +98,10 @@ final class DownloadNotifier {
 	}
 
 	/**
-	 * Shaders are compiled by drawing them, and Android stops the app drawing while it is off
-	 * screen. So when the player leaves mid-compile, say that it is waiting for them instead of
-	 * showing a bar that looks stuck. The next progress update replaces this text again.
+	 * The scan half of the warmup (0-50%) keeps going off screen. The second half finishes
+	 * shaders by drawing them, which Android does not allow off screen. So when the player
+	 * leaves during that half, say that it is waiting for them instead of showing a bar that
+	 * looks stuck. The next progress update replaces this text again.
 	 */
 	private static void watchForAppPause(Activity activity) {
 		if (pauseWatcherRegistered) {
@@ -105,13 +112,13 @@ final class DownloadNotifier {
 		activity.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
 			@Override
 			public void onActivityPaused(Activity paused) {
-				if (!shaderActive || !(paused instanceof GodotApp)) {
+				if (!shaderActive || shaderPercent < 50 || !(paused instanceof GodotApp)) {
 					return;
 				}
 				NotificationManager manager =
 					(NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
 				if (manager != null) {
-					manager.notify(SHADER_ID, build(
+					manager.notify(PROGRESS_ID, build(
 						context, "shaders", shaderPercent, "Paused. Open StS2 Spirelink to continue."));
 				}
 			}
@@ -176,8 +183,8 @@ final class DownloadNotifier {
 			title = "Compiling shaders";
 			icon = android.R.drawable.stat_notify_sync;
 			builder.setProgress(100, Math.max(0, Math.min(100, percent)), percent <= 0);
-			// Left swipeable (not ongoing): if the game crashes mid-compile nothing would
-			// remove an ongoing notification, and it would be stuck in the shade.
+			// The keep-alive service owns this notification while it runs, and Android removes
+			// a service's notification when the process dies, so it cannot get stuck.
 		} else if (running) {
 			title = "Downloading game files";
 			icon = android.R.drawable.stat_sys_download;

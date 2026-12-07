@@ -43,6 +43,9 @@ internal static class LauncherAsyncYield
 
     private sealed class GodotLauncherAsyncSignalSource : ILauncherAsyncSignalSource
     {
+        // Stand-in "frame" length on the background work thread.
+        private const int BackgroundFrameMilliseconds = 8;
+
         private readonly SceneTree _tree;
 
         internal GodotLauncherAsyncSignalSource(SceneTree tree)
@@ -54,6 +57,15 @@ internal static class LauncherAsyncYield
         {
             if (_tree == null)
             {
+                // On the background work thread there are no frames to wait for. A short sleep
+                // stands in for one, so polling a load does not spin the CPU that the loader
+                // threads need.
+                if (BackgroundWorkThread.IsCurrent)
+                {
+                    await Task.Delay(BackgroundFrameMilliseconds);
+                    return;
+                }
+
                 await Task.Yield();
                 return;
             }

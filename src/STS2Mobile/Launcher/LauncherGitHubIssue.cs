@@ -6,7 +6,7 @@ namespace STS2Mobile.Launcher;
 internal static class LauncherGitHubIssue
 {
     internal const int MaxUrlLength = 7000;
-    internal const string NewIssueUrl = "https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/issues/new";
+    internal const string NewIssueUrl = "https://github.com/Flankrat/StS2-Spirelink/issues/new";
     private const string Prefix = NewIssueUrl + "?template=bug_report.yml&title=%5BBUG%5D%20Launcher%20problem&evidence=";
 
     internal static string Redact(string log, string accountName, string dataDirectory)

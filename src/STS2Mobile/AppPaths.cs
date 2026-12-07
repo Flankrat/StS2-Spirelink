@@ -8,7 +8,7 @@ namespace STS2Mobile;
 // Shared path constants for external storage directories and permission helpers.
 internal static class AppPaths
 {
-    private const string ExternalStorageRoot = "/storage/emulated/0/StS2Launcher";
+    private const string ExternalStorageRoot = "/storage/emulated/0/StS2Spirelink";
     private const string AndroidFilesDirEnvironmentVariable = "STS2_ANDROID_FILES_DIR";
     internal const string LauncherPreviewDataDirEnvironmentVariable =
         "STS2_LAUNCHER_PREVIEW_DATA_DIR";

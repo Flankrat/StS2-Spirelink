@@ -10,7 +10,7 @@ import java.util.Locale;
 
 /** Release selection is independent of Android UI and installation. */
 final class LauncherAppRelease {
-    static final String REPOSITORY = "https://github.com/SocialHummingbird/StS2-Launcher-Overhaul";
+    static final String REPOSITORY = "https://github.com/Flankrat/StS2-Spirelink";
     static final int MAX_METADATA_BYTES = 64 * 1024;
     interface MetadataSource { byte[] read(String url) throws Exception; }
     final String version, url, sha256;

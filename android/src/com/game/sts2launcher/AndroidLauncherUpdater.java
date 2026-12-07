@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
 
 /** Owns one foreground, consent-based APK update; never uninstalls or touches game data. */
 final class AndroidLauncherUpdater {
-    private static final String API = "https://api.github.com/repos/SocialHummingbird/StS2-Launcher-Overhaul/releases/latest";
+    private static final String API = "https://api.github.com/repos/Flankrat/StS2-Spirelink/releases/latest";
     private final Activity activity;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean busy, checked, foreground, launcherActive;
@@ -164,7 +164,7 @@ final class AndroidLauncherUpdater {
             validateApk(apkFile());
             if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
                 dialog = new AlertDialog.Builder(activity).setTitle("Allow launcher updates")
-                    .setMessage("Android needs permission to install updates from StS2 Launcher. Enable ‘Allow from this source’, then return here to continue.")
+                    .setMessage("Android needs permission to install updates from StS2 Spirelink. Enable ‘Allow from this source’, then return here to continue.")
                     .setPositiveButton("Open settings", (d, which) -> {
                         try {
                             activity.getPreferences(0).edit().putBoolean("launcher_update_permission_pending", true).apply();

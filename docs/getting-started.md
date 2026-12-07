@@ -4,7 +4,7 @@ You need an ARM64 device running Android 7.0 or later (API 24), internet access 
 
 ## Install and download the game
 
-1. Open the [latest release](https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/releases/latest) and download the APK ending in `-arm64-v8a.apk`.
+1. Open the [latest release](https://github.com/Flankrat/StS2-Spirelink/releases/latest) and download the APK ending in `-arm64-v8a.apk`.
 2. Open the APK. If Android asks, allow the browser or file manager to install apps from this source, then return to the installer.
 3. Launch the app and sign in to Steam. Complete Steam Guard if asked.
 4. Select **Default / public** and download it. Other available game branches are listed under **Versions**.
@@ -28,7 +28,7 @@ The launcher checks for new releases after opening. Choose **Update** when promp
 
 You can also download the APK from GitHub and install it over the current app. Normal updates keep saves, login details, mods, and downloaded games. **Do not uninstall or clear app data first.**
 
-The current APK uses package `com.sts2launcher.overhaul.fork.local`. Android will reject an update signed differently from your installed copy. If that happens, use the [troubleshooting guide](android-troubleshooting.md); uninstalling to get past the error would remove local saves.
+The current APK uses package `com.flankrat.sts2spirelink`. Android will reject an update signed differently from your installed copy. If that happens, use the [troubleshooting guide](android-troubleshooting.md); uninstalling to get past the error would remove local saves.
 
 Launcher updates and game updates are separate. Use **Versions** to update the game itself.
 

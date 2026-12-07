@@ -49,7 +49,7 @@ ext.getExportPackageName = { ->
     String appId = getProjectStringProperty("export_package_name", "")
     // Check if the app id is valid, otherwise use the default.
     if (appId.isEmpty() || appId == "com.game.sts2launcher") {
-        appId = "com.sts2launcher.overhaul.fork"
+        appId = "com.flankrat.sts2spirelink"
     }
     return appId
 }

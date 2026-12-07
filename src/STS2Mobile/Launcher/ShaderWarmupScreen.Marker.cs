@@ -78,7 +78,7 @@ internal sealed partial class ShaderWarmupScreen
         {
             var lines = new List<string>
             {
-                "StS2 Launcher shader warmup status",
+                "StS2 Spirelink shader warmup status",
                 $"UTC: {DateTime.UtcNow:O}",
                 $"Status: {SanitizeStatus(status)}",
                 $"Detail: {SanitizeStatus(detail)}",

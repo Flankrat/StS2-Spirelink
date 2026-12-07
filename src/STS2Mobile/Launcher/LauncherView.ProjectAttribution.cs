@@ -7,7 +7,7 @@ namespace STS2Mobile.Launcher;
 internal sealed partial class LauncherView
 {
     private const string ProjectRepositoryUrl =
-        "https://github.com/SocialHummingbird/StS2-Launcher-Overhaul";
+        "https://github.com/Flankrat/StS2-Spirelink";
 
     private static VBoxContainer BuildHelpAttributionFooter(float scale, bool compact)
     {
@@ -40,7 +40,7 @@ internal sealed partial class LauncherView
         );
 
         var credit = new StyledLabel(
-            "Made by SocialHummingbird",
+            "Made by Flankrat. Based on work by SocialHummingbird and Ekyso.",
             scale,
             fontSize: compact ? 11 : 10,
             align: compact ? HorizontalAlignment.Center : HorizontalAlignment.Left
@@ -54,9 +54,9 @@ internal sealed partial class LauncherView
 
         var repositoryLink = new LinkButton
         {
-            Text = "Open StS2 Launcher on GitHub",
+            Text = "Open StS2 Spirelink on GitHub",
             TooltipText = ProjectRepositoryUrl,
-            AccessibilityDescription = $"Open the StS2 Launcher source repository at {ProjectRepositoryUrl}",
+            AccessibilityDescription = $"Open the StS2 Spirelink source repository at {ProjectRepositoryUrl}",
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(
                 0,

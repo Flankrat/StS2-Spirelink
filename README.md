@@ -1,14 +1,18 @@
-# StS2 Launcher
+# StS2 Spirelink
 
 <p align="center">
-  <img src="docs/assets/sts2-mobile-icon.svg" alt="StS2 Launcher icon" width="128" height="128">
+  <img src="docs/assets/sts2-mobile-icon.svg" alt="StS2 Spirelink icon" width="128" height="128">
 </p>
 
-Play your Steam copy of **Slay the Spire 2 on Android**. StS2 Launcher handles the game download, version selection, mods, and Steam Cloud saves in one app.
+Play your Steam copy of **Slay the Spire 2 on Android**. StS2 Spirelink handles the game download, version selection, mods, and Steam Cloud saves in one app.
 
-**[Download the latest APK](https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/releases/latest)** · **[Getting started](docs/getting-started.md)** · **[Report a problem](https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/issues)**
+> **Status:** early development. StS2 Spirelink has no release of its own yet. It is based on [StS2 Launcher Overhaul](https://github.com/SocialHummingbird/StS2-Launcher-Overhaul) v0.2.439 by SocialHummingbird, which builds on [StS2 Launcher](https://github.com/Ekyso/StS2-Launcher) by Ekyso. See [CREDITS](CREDITS.md). The feature list below describes what that base provides; it has not been re-tested under the Spirelink name.
 
-You need a Steam account that owns the game and an ARM64 device running Android 7 or later. The launcher does not include game files. This is an unofficial project, unaffiliated with Mega Crit, Valve, or Steam.
+**[Releases](https://github.com/Flankrat/StS2-Spirelink/releases)** · **[Getting started](docs/getting-started.md)** · **[Report a problem](https://github.com/Flankrat/StS2-Spirelink/issues)**
+
+You need a Steam account that owns the game and an ARM64 device running Android 7 or later. The app does not include game files. This is an unofficial project, unaffiliated with Mega Crit, Valve, or Steam.
+
+StS2 Spirelink installs as its own app (`com.flankrat.sts2spirelink`) and keeps its files in its own folders, so it can sit next to another StS2 launcher without touching that launcher's data.
 
 ## What you can do
 
@@ -23,7 +27,7 @@ You need a Steam account that owns the game and an ARM64 device running Android 
 
 ## Get started
 
-1. Download the ARM64 APK from [Releases](https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/releases/latest) and install it.
+1. Download the ARM64 APK from [Releases](https://github.com/Flankrat/StS2-Spirelink/releases/latest) and install it.
 2. Open the launcher and sign in to the Steam account that owns Slay the Spire 2.
 3. Choose a game version and download it. For your first install, use the regular public branch.
 4. Start with Vanilla mode and press Play.
@@ -34,7 +38,7 @@ Already installed? Update over your existing app. **Do not uninstall or clear ap
 
 Android support is still experimental. Performance, audio, graphics, and mod compatibility depend on your device and game version.
 
-The current release is **v0.2.439**. Workshop update controls appear before the mod list, launcher update prompts compare Android build numbers, and changed saves upload through a bounded batch. Live Cloud acceptance remains incomplete, with confirmed transport/lifecycle issues documented in the [release notes](docs/release-notes/v0.2.439.md). Game chunk reuse and Pause/Resume remain as introduced in v0.2.438.
+The base this project started from is StS2 Launcher Overhaul **v0.2.439**. In that release: Workshop update controls appear before the mod list, launcher update prompts compare Android build numbers, and changed saves upload through a bounded batch. Live Cloud acceptance remains incomplete, with confirmed transport/lifecycle issues documented in the [release notes](docs/release-notes/v0.2.439.md). Game chunk reuse and Pause/Resume remain as introduced in v0.2.438.
 
 ## Help and documentation
 
@@ -44,8 +48,8 @@ The current release is **v0.2.439**. Workshop update controls appear before the 
 - [Current testing status](docs/current-android-status.md)
 - [Build from source](docs/development.md) · [Contribute](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-Found a bug? Use **Help → Report a bug on GitHub** in the app, or [open an issue](https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/issues/new/choose). Include your device, app version, and what you did before it happened.
+Found a bug? Use **Help → Report a bug on GitHub** in the app, or [open an issue](https://github.com/Flankrat/StS2-Spirelink/issues/new/choose). Include your device, app version, and what you did before it happened.
 
 ## License
 
-The launcher is [MIT licensed](LICENSE). Its dependencies have [separate terms](THIRD_PARTY_LICENSES.md), including FMOD and Spine. See the [unofficial project notice](docs/unofficial-project-notice.md).
+StS2 Spirelink is [MIT licensed](LICENSE); credits are in [CREDITS](CREDITS.md). Its dependencies have [separate terms](THIRD_PARTY_LICENSES.md), including FMOD and Spine. See the [unofficial project notice](docs/unofficial-project-notice.md).

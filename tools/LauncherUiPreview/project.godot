@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 
-config/name="StS2 Launcher UI Preview"
+config/name="StS2 Spirelink UI Preview"
 run/main_scene="res://PreviewRoot.tscn"
 
 [display]

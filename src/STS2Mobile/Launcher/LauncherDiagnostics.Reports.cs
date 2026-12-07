@@ -19,7 +19,7 @@ internal static partial class LauncherDiagnostics
         }
 
         private readonly LauncherStateReport _state;
-        internal string WriteDiagnosticsReport() => CreateTimestampedText("StS2 Launcher diagnostics", GeneratedUtcLabel, AppendFullLauncherDiagnostics).Write("sts2-mobile-diagnostics", _state.DataDir);
+        internal string WriteDiagnosticsReport() => CreateTimestampedText("StS2 Spirelink diagnostics", GeneratedUtcLabel, AppendFullLauncherDiagnostics).Write("sts2-mobile-diagnostics", _state.DataDir);
         private void AppendFullLauncherDiagnostics(StringBuilder sb)
         {
             AppendPublicSharingWarning(sb);
@@ -121,7 +121,7 @@ internal static partial class LauncherDiagnostics
         var evidence = MainMenuPreparation(Godot.OS.GetDataDir());
         try
         {
-            evidence.WriteAllText(CreateTimestampedText("StS2 Launcher main-menu preparation", "UTC", sb =>
+            evidence.WriteAllText(CreateTimestampedText("StS2 Spirelink main-menu preparation", "UTC", sb =>
             {
                 sb.AppendLine($"Classification: {CleanPostStartupValue(classification)}");
                 if (details == null)

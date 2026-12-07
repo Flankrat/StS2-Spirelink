@@ -130,7 +130,7 @@ internal sealed partial class SteamAuth
             throw new TimeoutException("Could not establish a Steam auth connection. Check Steam status and try again.");
     }
 
-    private const string AndroidDeviceFriendlyName = "StS2 Launcher Android";
+    private const string AndroidDeviceFriendlyName = "StS2 Spirelink Android";
     private const string SteamClientWebsiteId = "Client";
     private Task<CredentialsAuthSession> BeginCredentialAuthSessionAsync(string username, string password, string guardData) => _client.Authentication.BeginAuthSessionViaCredentialsAsync(CreateAuthSessionDetails(username, password, guardData));
     private AuthSessionDetails CreateAuthSessionDetails(string username, string password, string guardData)

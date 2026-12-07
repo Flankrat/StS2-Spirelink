@@ -23,7 +23,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $serial = 'R3GL70DKNKB'
-$package = 'com.sts2launcher.overhaul.fork.local'
+$package = 'com.flankrat.sts2spirelink'
 $component = 'com.sts2launcher.downloadvalidation/com.sts2launcher.downloadvalidation.Preservation'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $local = if ($EvidenceDirectory) { [IO.Path]::GetFullPath($EvidenceDirectory) } else { Join-Path $repo 'tmp/chunk-download-work/device' }

@@ -48,7 +48,7 @@ internal sealed partial class LauncherView
 
     private static StyledLabel BuildCompactBrandTitle(float scale)
     {
-        var title = new StyledLabel("StS2 Launcher", scale, fontSize: CompactBrandTitleFontSize);
+        var title = new StyledLabel("StS2 Spirelink", scale, fontSize: CompactBrandTitleFontSize);
         title.HorizontalAlignment = HorizontalAlignment.Left;
         title.VerticalAlignment = VerticalAlignment.Center;
         title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -63,7 +63,7 @@ internal sealed partial class LauncherView
         var copy = new VBoxContainer();
         copy.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         copy.AddThemeConstantOverride(LauncherViewLayoutMetrics.ThemeSeparation, LauncherViewLayoutMetrics.ScaleInt(0, scale));
-        var title = new StyledLabel("StS2 Launcher", scale, fontSize: 26);
+        var title = new StyledLabel("StS2 Spirelink", scale, fontSize: 26);
         title.HorizontalAlignment = HorizontalAlignment.Left;
         title.AddThemeColorOverride(LauncherViewLayoutMetrics.ThemeFontColor, LauncherComponentTheme.TextPrimary);
         copy.AddChild(title);

@@ -125,7 +125,7 @@ public final class Preservation extends Instrumentation {
             }
             File external = getTargetContext().getExternalFilesDir(null);
             if (external != null && external.exists()) walk(external, external, "external", archive);
-            File publicRoot = new File("/storage/emulated/0/StS2Launcher");
+            File publicRoot = new File("/storage/emulated/0/StS2Spirelink");
             if (publicRoot.exists()) walk(publicRoot, publicRoot, "public", archive);
         }
         JSONObject summary = new JSONObject().put("schema", 1).put("inventory", inventory)

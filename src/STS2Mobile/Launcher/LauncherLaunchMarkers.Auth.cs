@@ -17,7 +17,7 @@ internal static partial class LauncherLaunchMarkers
             SteamAuthFailurePath,
             new[]
             {
-                "StS2 Launcher Steam auth failure",
+                "StS2 Spirelink Steam auth failure",
                 $"UTC: {DateTime.UtcNow:O}",
                 $"Context: {Sanitize(context)}",
                 $"Category: {Sanitize(report.Category)}",

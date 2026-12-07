@@ -9,7 +9,7 @@ The launcher downloads complete Steam Workshop packages and lets you choose whic
 3. Choose **Modded**, enable the mods you want, and check any dependency warnings.
 4. Return to Home and start the game.
 
-Choose **Vanilla** to play without mods. If the launcher cannot read your saved selection, it defaults to Vanilla. Manual mod packages are discovered under `/storage/emulated/0/StS2Launcher/Mods` and are loaded by the same game mod loader as Workshop packages.
+Choose **Vanilla** to play without mods. If the launcher cannot read your saved selection, it defaults to Vanilla. Manual mod packages are discovered under `/storage/emulated/0/StS2Spirelink/Mods` and are loaded by the same game mod loader as Workshop packages.
 
 ## Read the mod status
 

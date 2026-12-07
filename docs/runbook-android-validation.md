@@ -27,7 +27,7 @@ Exact artifact:
 Release: v0.2.429-issue38-arm64-rc4
 Asset: StS2Launcher-v0.2.429-issue38-arm64-rc4-arm64-v8a.apk
 Commit: 559251309f68659102bcabbf12e669f9512e7776
-Package: com.sts2launcher.overhaul.fork.local
+Package: com.flankrat.sts2spirelink
 VersionCode: 429041
 SHA-256: b2d0e8154afc69e11eac4159483e837559e398844444a5d015d18f3fda458181
 Device: Samsung SM-F971B
@@ -63,7 +63,7 @@ adb -s <serial> logcat -b main -b system -b crash -v threadtime STS2Mobile:I And
 Arm A uses normal loading:
 
 ```powershell
-adb -s <serial> shell am force-stop com.sts2launcher.overhaul.fork.local
+adb -s <serial> shell am force-stop com.flankrat.sts2spirelink
 adb -s <serial> shell settings delete global sts2_deferred_preload_experiment
 adb -s <serial> shell log -p i -t STS2Mobile "STAGE3 ARM A BEGIN"
 ```
@@ -72,7 +72,7 @@ Arm B suppresses only the deferred startup invocation immediately following
 `OneTimeInitialization.ExecuteDeferred()`:
 
 ```powershell
-adb -s <serial> shell am force-stop com.sts2launcher.overhaul.fork.local
+adb -s <serial> shell am force-stop com.flankrat.sts2spirelink
 adb -s <serial> shell settings put global sts2_deferred_preload_experiment 1
 adb -s <serial> shell log -p i -t STS2Mobile "STAGE3 ARM B BEGIN"
 ```
@@ -121,7 +121,7 @@ The commands and inputs below are retained to explain the historical result.
 ### Pin the inputs
 
 - APK: `artifacts/android/StS2Launcher-v0.2.425-mod-chain-fix2-unverified-arm64-v8a.apk`
-- Package: `com.sts2launcher.overhaul.fork.local`
+- Package: `com.flankrat.sts2spirelink`
 - Version: `0.2.425-mod-chain-fix2-unverified` (`425000`)
 - APK SHA-256: `2A80E58A6301EFD0C6A0251FF9BC0887434071661DD8E002EF9CA89E25BEDA0B`
 - Signer SHA-256: `FD0E3D5ACF435C1D23BFC5C426E99AA9EB5808619FF1FC214FFCA99CFAC7E57A`

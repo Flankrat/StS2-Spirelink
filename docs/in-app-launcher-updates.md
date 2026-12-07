@@ -19,7 +19,7 @@ For the first installation, follow [Getting started](getting-started.md). Later 
 
 ## If the update is unavailable
 
-An automatic check failing in the background does not interrupt play. A manual check shows the error. You can also download the APK from the [release page](https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/releases/latest).
+An automatic check failing in the background does not interrupt play. A manual check shows the error. You can also download the APK from the [release page](https://github.com/Flankrat/StS2-Spirelink/releases/latest).
 
 The updater rejects APKs with a missing checksum, the wrong architecture or package, a different signing certificate, or a version code that is not newer. Don't uninstall the app to bypass an incompatible-update error; that removes local saves.
 

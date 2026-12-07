@@ -320,7 +320,7 @@ public class LauncherActivity extends Activity {
 		long elapsedMs = SystemClock.elapsedRealtime();
 		long utcMillis = System.currentTimeMillis();
 		String context =
-			"StS2 Launcher native launcher routing context\n" +
+			"StS2 Spirelink native launcher routing context\n" +
 			"UTC millis: " + utcMillis + "\n" +
 			"Elapsed realtime ms: " + elapsedMs + "\n" +
 			"Phase: " + safePhase + "\n" +

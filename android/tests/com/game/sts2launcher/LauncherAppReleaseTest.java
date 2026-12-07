@@ -12,7 +12,7 @@ import java.util.Map;
 import static org.junit.Assert.*;
 
 public final class LauncherAppReleaseTest {
-    private static final String PACKAGE = "com.sts2launcher.overhaul.fork.local";
+    private static final String PACKAGE = "com.flankrat.sts2spirelink";
     private final Map<String, byte[]> metadataBodies = new HashMap<>();
     private JSONObject asset(String abi) throws Exception {
         return asset(abi, "0.2.430");

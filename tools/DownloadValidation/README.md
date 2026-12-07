@@ -21,7 +21,7 @@ Build the small helper without Gradle:
 ```
 
 Before installing it, capture the installed launcher APK using **only**
-`adb -s R3GL70DKNKB shell pm path com.sts2launcher.overhaul.fork.local` and `adb pull`.
+`adb -s R3GL70DKNKB shell pm path com.flankrat.sts2spirelink` and `adb pull`.
 Use `Get-AndroidApkIdentity` from `scripts/android-signing-utils.ps1` to compare the
 helper's signer with the installed launcher's signer. Install the helper with `install -r`.
 Capture and pull the baseline snapshot before launching or updating the launcher:

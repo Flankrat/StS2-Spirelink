@@ -318,7 +318,7 @@ public class GodotApp extends GodotActivity {
 		long elapsedMs = SystemClock.elapsedRealtime();
 		long utcMillis = System.currentTimeMillis();
 		String context =
-			"StS2 Launcher native startup context\n" +
+			"StS2 Spirelink native startup context\n" +
 			"UTC millis: " + utcMillis + "\n" +
 			"Elapsed realtime ms: " + elapsedMs + "\n" +
 			"Phase: " + safePhase + "\n" +
@@ -1611,7 +1611,7 @@ public class GodotApp extends GodotActivity {
 			Intent intent = new Intent(Intent.ACTION_SEND);
 			intent.setType("text/plain");
 			intent.putExtra(Intent.EXTRA_STREAM, uri);
-			intent.putExtra(Intent.EXTRA_SUBJECT, "StS2 Launcher diagnostics");
+			intent.putExtra(Intent.EXTRA_SUBJECT, "StS2 Spirelink diagnostics");
 			intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 			startActivity(Intent.createChooser(intent, "Share diagnostics"));
 			return true;
@@ -1931,7 +1931,7 @@ public class GodotApp extends GodotActivity {
 		card.addView(subtitle);
 
 		TextView trust = new TextView(this);
-		trust.setText(shortHeightCredentialLayout ? "Not stored by StS2 Launcher." : "Steam password is never stored by StS2 Launcher.");
+		trust.setText(shortHeightCredentialLayout ? "Not stored by StS2 Spirelink." : "Steam password is never stored by StS2 Spirelink.");
 		trust.setTextColor(Color.rgb(35, 225, 240));
 		trust.setTextSize(12);
 		trust.setTypeface(Typeface.DEFAULT_BOLD);
@@ -2350,7 +2350,7 @@ public class GodotApp extends GodotActivity {
 			return;
 		}
 
-		setSteamLoginCredentialStatus("Submitting to Steam. StS2 Launcher is clearing these fields now.");
+		setSteamLoginCredentialStatus("Submitting to Steam. StS2 Spirelink is clearing these fields now.");
 		cancelSteamLoginCredentialAutofillSession();
 		synchronized (steamLoginCredentialLock) {
 			pendingSteamLoginCredentialUsername = username;
@@ -2435,7 +2435,7 @@ public class GodotApp extends GodotActivity {
 			inputMethodManager.showSoftInput(steamLoginCredentialPasswordField, InputMethodManager.SHOW_IMPLICIT);
 		}
 		requestSteamLoginCredentialAutofillField(steamLoginCredentialPasswordField);
-		setSteamLoginCredentialStatus("Enter your Steam password. StS2 Launcher will clear it after handoff.");
+		setSteamLoginCredentialStatus("Enter your Steam password. StS2 Spirelink will clear it after handoff.");
 	}
 
 	private void setSteamLoginCredentialStatus(String text) {

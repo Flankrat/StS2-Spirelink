@@ -48,7 +48,7 @@ public class NativeFallbackActivity extends Activity {
 	public static final String EXTRA_REASON_TITLE = "com.game.sts2launcher.REASON_TITLE";
 	public static final String EXTRA_REASON_MESSAGE = "com.game.sts2launcher.REASON_MESSAGE";
 	public static final String EXTRA_REASON_DIAGNOSTICS = "com.game.sts2launcher.REASON_DIAGNOSTICS";
-	private volatile String diagnosticsText = "StS2 Launcher diagnostics are being collected.";
+	private volatile String diagnosticsText = "StS2 Spirelink diagnostics are being collected.";
 	private volatile boolean destroyed;
 	private TextView diagnosticsView;
 	private String reasonTitle;
@@ -134,7 +134,7 @@ public class NativeFallbackActivity extends Activity {
 		long elapsedMs = SystemClock.elapsedRealtime();
 		long utcMillis = System.currentTimeMillis();
 		String context =
-			"StS2 Launcher native fallback context\n" +
+			"StS2 Spirelink native fallback context\n" +
 			"UTC millis: " + utcMillis + "\n" +
 			"Elapsed realtime ms: " + elapsedMs + "\n" +
 			"Phase: " + safePhase + "\n" +
@@ -177,7 +177,7 @@ public class NativeFallbackActivity extends Activity {
 		reasonTitle = getIntent().getStringExtra(EXTRA_REASON_TITLE);
 		reasonMessage = getIntent().getStringExtra(EXTRA_REASON_MESSAGE);
 		if (reasonTitle == null || reasonTitle.isEmpty()) {
-			reasonTitle = "StS2 Launcher";
+			reasonTitle = "StS2 Spirelink";
 		}
 		if (reasonMessage == null || reasonMessage.isEmpty()) {
 			reasonMessage =
@@ -414,7 +414,7 @@ public class NativeFallbackActivity extends Activity {
 			return;
 		}
 
-		clipboard.setPrimaryClip(ClipData.newPlainText("StS2 Launcher diagnostics", diagnostics));
+		clipboard.setPrimaryClip(ClipData.newPlainText("StS2 Spirelink diagnostics", diagnostics));
 		Toast.makeText(this, "Diagnostics copied", Toast.LENGTH_SHORT).show();
 	}
 

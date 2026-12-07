@@ -1,7 +1,7 @@
 param(
     [string]$VersionName = "0.2.0-local",
     [int]$VersionCode = 200000,
-    [string]$PackageName = "com.sts2launcher.overhaul.fork.local",
+    [string]$PackageName = "com.flankrat.sts2spirelink",
     [string]$AndroidHome = "$(Join-Path $env:USERPROFILE '.w40k-android-toolchain\android-sdk')",
     [string]$JavaHome = "$(Join-Path $env:USERPROFILE '.w40k-android-toolchain\jdk-17')",
     [string]$GradlePath = "$(Join-Path $env:USERPROFILE '.gradle\wrapper\dists\gradle-8.14.3-all\10utluxaxniiv4wxiphsi49nj\gradle-8.14.3\bin\gradle.bat')",
@@ -49,7 +49,7 @@ if (-not (Test-Path -LiteralPath $KeystorePath)) {
     throw "Keystore not found: $KeystorePath"
 }
 
-if ($PackageName -eq "com.sts2launcher.overhaul.fork.dev" -and (Split-Path -Leaf $KeystorePath) -eq "localtest.keystore") {
+if ($PackageName -eq "com.flankrat.sts2spirelink.dev" -and (Split-Path -Leaf $KeystorePath) -eq "localtest.keystore") {
     throw "Refusing to build a locally signed APK with the release/dev package name. Use the default local package name or pass a release keystore intentionally."
 }
 

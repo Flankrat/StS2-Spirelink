@@ -653,14 +653,17 @@ internal static class LauncherUiInteractionTest
             .Select(label => label.Text)
             .ToArray();
         Expect(
-            footerLabels.Contains("Made by SocialHummingbird", StringComparer.Ordinal)
+            footerLabels.Contains(
+                "Made by Flankrat. Based on work by SocialHummingbird and Ekyso.",
+                StringComparer.Ordinal
+            )
                 && footerLabels.Contains(
                     "Made using FMOD Studio by Firelight Technologies Pty Ltd.",
                     StringComparer.Ordinal
                 )
                 && Descendants<LinkButton>(footer).Any(link =>
                     IsLiveAndVisible(link)
-                    && link.Text == "Open StS2 Launcher on GitHub"
+                    && link.Text == "Open StS2 Spirelink on GitHub"
                 ),
             "The low-priority attribution footer lost its retained credits."
         );

@@ -8,9 +8,9 @@ namespace STS2Mobile.Launcher;
 internal sealed partial class LauncherUpdateCoordinator
 {
     private const string LatestLauncherReleaseApiUrl =
-        "https://api.github.com/repos/SocialHummingbird/StS2-Launcher-Overhaul/releases/latest";
+        "https://api.github.com/repos/Flankrat/StS2-Spirelink/releases/latest";
     private const string LauncherRepoReleasesPage =
-        "https://github.com/SocialHummingbird/StS2-Launcher-Overhaul/releases/latest";
+        "https://github.com/Flankrat/StS2-Spirelink/releases/latest";
     private const string LauncherUpdateUserAgent = "StS2-Launcher";
     private const string ReleaseNameProperty = "name";
     private const string ReleaseTagNameProperty = "tag_name";

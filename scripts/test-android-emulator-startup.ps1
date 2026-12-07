@@ -3,7 +3,7 @@ param(
     [ValidatePattern('^emulator-[0-9]+$')]
     [string]$DeviceSerial,
     [ValidatePattern('^[a-zA-Z0-9_.]+$')]
-    [string]$PackageName = 'com.sts2launcher.overhaul.fork.local',
+    [string]$PackageName = 'com.flankrat.sts2spirelink',
     [string]$Adb = "$(Join-Path $env:USERPROFILE '.w40k-android-toolchain\android-sdk\platform-tools\adb.exe')",
     [string]$OutputDirectory = '',
     [ValidateRange(1, 5)]

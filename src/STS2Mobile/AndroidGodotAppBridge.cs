@@ -21,6 +21,16 @@ internal static class AndroidGodotAppBridge
     internal static void UpdateDownloadNotification(string state, int percent, string text)
         => CallVoid("updateDownloadNotification", state ?? "clear", percent, text ?? "");
 
+    // Foreground service + wake/Wi-Fi locks that keep a multiplayer connection alive in the
+    // background (GodotApp.startMultiplayerKeepAlive, MultiplayerKeepAliveService.java).
+    internal static void SetMultiplayerKeepAlive(bool on, string text = "")
+    {
+        if (on)
+            CallVoid("startMultiplayerKeepAlive", text ?? "");
+        else
+            CallVoid("stopMultiplayerKeepAlive");
+    }
+
     // Turns the off-screen shader pump on (the RenderingServer's instance id) or off (0).
     // See GodotApp.setBackgroundEnginePump.
     internal static void SetBackgroundEnginePump(ulong renderingServerId)

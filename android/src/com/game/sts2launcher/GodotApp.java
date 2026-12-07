@@ -1374,6 +1374,8 @@ public class GodotApp extends GodotActivity {
 		if (launcherUpdater != null) launcherUpdater.destroy();
 		handoffActivityLifecycle = "destroyed";
 		recordAppLifecycleEvent("activity onDestroy");
+		// Leaving for good: the game and its connection end with the activity.
+		if (isFinishing()) stopMultiplayerKeepAlive();
 		if (bootTransitionController != null) {
 			bootTransitionController.destroy();
 			bootTransitionController = null;
@@ -1666,6 +1668,25 @@ public class GodotApp extends GodotActivity {
         } catch (Throwable t) {
             // A notification problem must never break the download itself.
             Log.w(TAG, "Download notification update failed", t);
+        }
+    }
+
+    // Called from C# (AndroidGodotAppBridge.SetMultiplayerKeepAlive) when a Steam multiplayer
+    // connection opens / closes. See MultiplayerKeepAliveService.
+    public boolean startMultiplayerKeepAlive(String text) {
+        try {
+            return MultiplayerKeepAliveService.start(this, text);
+        } catch (Throwable t) {
+            Log.w(TAG, "Multiplayer keep-alive start failed", t);
+            return false;
+        }
+    }
+
+    public void stopMultiplayerKeepAlive() {
+        try {
+            MultiplayerKeepAliveService.stop(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "Multiplayer keep-alive stop failed", t);
         }
     }
 

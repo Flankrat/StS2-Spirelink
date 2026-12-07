@@ -43,6 +43,14 @@ internal sealed class SteamMultiplayerSession : IDisposable
     private int _signalsAccepted;
     private int _signalsRefused;
     private RelaySettings _relay;
+    // Background pump (see StartBackgroundKeepAlive): serialises Pump between the game thread and
+    // the timer, and remembers when the game last pumped.
+    private readonly object _pumpLock = new();
+    private long _lastPumpTicks;
+    private Timer _backgroundPump;
+    private bool _backgroundPumpFailureLogged;
+    private const int BackgroundPumpIntervalMs = 50;
+    private const int GameStoppedPumpingMs = 250;
 
     internal NativeGns Native { get; private set; }
     internal ulong Self { get; private set; }
@@ -130,6 +138,55 @@ internal sealed class SteamMultiplayerSession : IDisposable
         _signaling = new SteamP2PSignaling(Client, Self, Host);
         Native.Connect(Host);
         await WaitForConnectionAsync(cancellationToken);
+        StartBackgroundKeepAlive();
+    }
+
+    // Keeps the connection alive while the game is off screen (app in the background or phone
+    // locked). Off screen Godot draws no frames, so the game stops calling Pump (SteamNetClient.
+    // Update) and Steam signaling would stop moving. A timer pumps instead whenever the game has
+    // not pumped for a moment; game packets are not read here and wait in the connection until
+    // the game runs again. On Android a foreground service with a wake lock and a Wi-Fi lock keeps
+    // the process from being frozen and the CPU/Wi-Fi from sleeping (MultiplayerKeepAliveService).
+    private void StartBackgroundKeepAlive()
+    {
+        Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
+        _backgroundPump = new Timer(_ => BackgroundPump(), null, BackgroundPumpIntervalMs, BackgroundPumpIntervalMs);
+        if (OperatingSystem.IsAndroid())
+            AndroidGodotAppBridge.SetMultiplayerKeepAlive(true, "Stays connected while the app is in the background");
+        PatchHelper.Log("[SteamMP] Background keep-alive on (foreground service, wake and Wi-Fi locks, background pump)");
+    }
+
+    private void BackgroundPump()
+    {
+        if (Environment.TickCount64 - Volatile.Read(ref _lastPumpTicks) < GameStoppedPumpingMs)
+            return; // the game is running and pumping every frame
+        try
+        {
+            lock (_pumpLock)
+            {
+                if (_disposed || !Alive)
+                    return;
+                PumpCore();
+            }
+        }
+        catch (Exception e)
+        {
+            if (_backgroundPumpFailureLogged)
+                return;
+            _backgroundPumpFailureLogged = true;
+            PatchHelper.Log("[SteamMP] Background pump failed: " + e.Message);
+        }
+    }
+
+    private void StopBackgroundKeepAlive()
+    {
+        var timer = Interlocked.Exchange(ref _backgroundPump, null);
+        if (timer == null)
+            return;
+        timer.Dispose();
+        if (OperatingSystem.IsAndroid())
+            AndroidGodotAppBridge.SetMultiplayerKeepAlive(false);
+        PatchHelper.Log("[SteamMP] Background keep-alive off");
     }
 
     // Offers a relayed address next to the direct ones when relay.cfg names a TURN server.
@@ -266,6 +323,15 @@ internal sealed class SteamMultiplayerSession : IDisposable
     {
         if (!Alive)
             throw new IOException(_lostReason ?? "The Steam session ended.");
+        lock (_pumpLock)
+        {
+            Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
+            PumpCore();
+        }
+    }
+
+    private void PumpCore()
+    {
         for (var i = 0; i < 256 && _signaling.TryReceive(out var signal); i++)
         {
             if (Native.InputSignal(signal))
@@ -314,6 +380,7 @@ internal sealed class SteamMultiplayerSession : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        StopBackgroundKeepAlive();
         if (ReferenceEquals(Current, this))
             Current = null;
         // Never block the game thread on Steam: the goodbye runs in the background.

@@ -1,13 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-labelledby="title desc">
   <title id="title">StS2 Spirelink icon</title>
-  <desc id="desc">The letters S and L in cream on either side of a jagged ember-orange spire, on a dark indigo rounded square.</desc>
+  <desc id="desc">The letters S and L in cream, overlaid on a jagged ember-orange spire, on a dark indigo rounded square.</desc>
   <!-- background plate and inner panel -->
   <path fill="#14101F" d="M10,0h88c5.5,0 10,4.5 10,10v88c0,5.5 -4.5,10 -10,10h-88c-5.5,0 -10,-4.5 -10,-10v-88c0,-5.5 4.5,-10 10,-10z"/>
   <path fill="#1D1731" d="M12,6h84c3.3,0 6,2.7 6,6v84c0,3.3 -2.7,6 -6,6h-84c-3.3,0 -6,-2.7 -6,-6v-84c0,-3.3 2.7,-6 6,-6z"/>
   <!-- spire: lit left face, then shaded right face -->
-  <path fill="#F2792B" d="M54,8L48,30L52,34L44,58L49,62L40,90L35,98L73,98L68,90L59,62L64,58L56,34L60,30z"/>
-  <path fill="#B8451C" d="M54,8L60,30L56,34L64,58L59,62L68,90L73,98L54,98z"/>
-  <!-- S on the left, L on the right -->
-  <path fill="none" stroke="#FFF1D6" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M32,58H19Q15,58 15,62V68Q15,72 19,72H28Q32,72 32,76V82Q32,86 28,86H15"/>
-  <path fill="none" stroke="#FFF1D6" stroke-width="7" stroke-linejoin="round" stroke-linecap="round" d="M78,58V86H93"/>
+  <path fill="#F2792B" d="M54,9L48,30L52,34L42,57L47,61L34,91L28,98L80,98L74,91L61,61L66,57L56,34L60,30z"/>
+  <path fill="#B8451C" d="M54,9L60,30L56,34L66,57L61,61L74,91L80,98L54,98z"/>
+  <!-- SL monogram: dark outline first, cream letters on top -->
+  <path fill="none" stroke="#14101F" stroke-width="15" stroke-linejoin="miter" stroke-linecap="square" d="M46,48H24V65H46V82H24"/>
+  <path fill="none" stroke="#14101F" stroke-width="15" stroke-linejoin="miter" stroke-linecap="square" d="M62,48V82H84"/>
+  <path fill="none" stroke="#FFF1D6" stroke-width="8" stroke-linejoin="miter" stroke-linecap="square" d="M46,48H24V65H46V82H24"/>
+  <path fill="none" stroke="#FFF1D6" stroke-width="8" stroke-linejoin="miter" stroke-linecap="square" d="M62,48V82H84"/>
 </svg>

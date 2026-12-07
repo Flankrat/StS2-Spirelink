@@ -114,6 +114,13 @@ foreach ($dependency in $managedDependencies) {
     Copy-ManagedDependency $dependency
 }
 
+# The launcher starts from STS2Mobile.dll (see make-bootstrap-pck.py), so no game file belongs in
+# the APK. Anything from the game's folder still staged here is moved aside (not deleted).
+$movedGameFiles = Move-GameFolderAssembliesOutOfStaging -BclDir $bclDir -AsideDir (Join-Path $root "tmp\dotnet_bcl-game-files")
+if ($movedGameFiles.Count -gt 0) {
+    Write-Host "Moved game-folder files out of the APK assets: $($movedGameFiles -join ', ')"
+}
+
 function Get-MonoRuntimePackageName([string]$TargetAbi) {
     if ($TargetAbi -eq "x86_64") {
         return "microsoft.netcore.app.runtime.mono.android-x64"

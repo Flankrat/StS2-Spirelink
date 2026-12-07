@@ -39,7 +39,7 @@ window/handheld/orientation=6
 
 [dotnet]
 
-project/assembly_name="sts2"
+project/assembly_name="STS2Mobile"
 
 [rendering]
 
@@ -65,7 +65,10 @@ PROJECT_SETTINGS = [
     ("application/run/main_scene", ("string", "res://bootstrap.tscn")),
     ("application/boot_splash/show_image", ("bool", False)),
     ("display/window/handheld/orientation", ("int", 6)),
-    ("dotnet/project/assembly_name", ("string", "sts2")),
+    # The launcher's own assembly, not the game's: Godot calls the .NET entry point
+    # (GodotPlugins.Game.Main) in this assembly, so the launcher starts without game code.
+    # config/name stays "sts2" as before, so nothing that reads the project name changes.
+    ("dotnet/project/assembly_name", ("string", "STS2Mobile")),
     ("rendering/renderer/rendering_method", ("string", "mobile")),
     ("rendering/renderer/rendering_method.mobile", ("string", "mobile")),
 ]

@@ -170,7 +170,8 @@ internal sealed class SaveSyncService
     private static SaveSyncService _active;
 
     private readonly AndroidLocalSaveStore _local;
-    private readonly ISaveStore _localStore;
+    // Our own save-folder type, not the game's ISaveStore, so cloud sync works with no game installed.
+    private readonly AndroidLocalSaveStore _localStore;
     private string _statePath;
     private string _statusPath;
     private readonly SemaphoreSlim _syncLock = new(1, 1);

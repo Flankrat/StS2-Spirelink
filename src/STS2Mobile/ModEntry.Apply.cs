@@ -86,11 +86,19 @@ public static partial class ModEntry
     }
 
     private static bool IsLauncherBootstrapRequested()
-        => string.Equals(
-            System.Environment.GetEnvironmentVariable(LauncherBootstrapVariable),
-            "1",
-            StringComparison.Ordinal
-        );
+    {
+        var variable = System.Environment.GetEnvironmentVariable(LauncherBootstrapVariable);
+        // The launcher's bootstrap project names this assembly as the project assembly (the
+        // game's .pck names sts2), which is a sure sign of launcher-only mode even if the
+        // environment variable did not reach the .NET runtime.
+        var projectAssembly = ProjectSettings.GetSetting("dotnet/project/assembly_name").AsString();
+        var bootstrapProject = string.Equals(projectAssembly, LauncherProjectAssemblyName, StringComparison.Ordinal);
+        PatchHelper.Log($"Launcher bootstrap check: variable={variable ?? "<unset>"} projectAssembly={projectAssembly}");
+        return bootstrapProject || string.Equals(variable, "1", StringComparison.Ordinal);
+    }
+
+    // Must match dotnet/project/assembly_name in scripts/make-bootstrap-pck.py.
+    private const string LauncherProjectAssemblyName = "STS2Mobile";
 
     private static bool TryBeginApply()
     {

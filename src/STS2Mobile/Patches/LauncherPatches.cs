@@ -80,8 +80,10 @@ internal static class LauncherPatches
 
         PatchHelper.Log("[Save] Constructing Android gameplay SaveManager");
         __result = new SaveManager(
-            new AndroidLocalSaveStore(
-                SaveSyncService.NotifyGameplayMutationCommitted
+            new AndroidGameSaveStore(
+                new AndroidLocalSaveStore(
+                    SaveSyncService.NotifyGameplayMutationCommitted
+                )
             )
         );
         return false;

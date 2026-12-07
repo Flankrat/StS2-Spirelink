@@ -1,11 +1,13 @@
 using System;
 using System.IO;
 using Godot;
-using MegaCrit.Sts2.Core.Saves;
 
 namespace STS2Mobile.Steam;
 
-internal sealed partial class AndroidLocalSaveStore : ISaveStore
+// The phone's save folder. Deliberately free of game types so the launcher (cloud sync) can use
+// it without the game's code; the game gets it through Patches.AndroidGameSaveStore, which
+// adds the game's ISaveStore interface on top.
+internal sealed partial class AndroidLocalSaveStore
 {
     private readonly string _basePath;
     private readonly string _basePathWithSeparator;

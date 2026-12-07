@@ -256,6 +256,46 @@ function Test-ZipEntryExists {
     return $null -ne $Zip.GetEntry($Name)
 }
 
+# Files that come from the game's own install folder. The APK must never carry them: the game's
+# code (sts2.dll) and the third-party libraries it ships with are loaded only from the game the
+# player downloads. Patterns are matched case-insensitively against file names.
+$script:GameFolderAssemblyPatterns = @(
+    "sts2.dll",
+    "Sentry.dll",
+    "Sentry.Godot.dll",
+    "Steamworks.NET.dll",
+    "SmartFormat*.dll",
+    "Vortice.*.dll",
+    "SharpGen.*.dll",
+    "JetBrains.Annotations.dll"
+)
+
+function Test-IsGameFolderAssembly {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    foreach ($pattern in $script:GameFolderAssemblyPatterns) {
+        if ($Name -like $pattern) { return $true }
+    }
+    return $false
+}
+
+# Moves game-folder files out of the staged dotnet_bcl folder (a leftover from older builds or
+# a manual copy) into $AsideDir, so Gradle never packages them. Returns the names it moved.
+function Move-GameFolderAssembliesOutOfStaging {
+    param(
+        [Parameter(Mandatory = $true)][string]$BclDir,
+        [Parameter(Mandatory = $true)][string]$AsideDir
+    )
+    $moved = @()
+    foreach ($file in Get-ChildItem -LiteralPath $BclDir -File) {
+        if (Test-IsGameFolderAssembly -Name $file.Name) {
+            New-Item -ItemType Directory -Force $AsideDir | Out-Null
+            Move-Item -LiteralPath $file.FullName -Destination (Join-Path $AsideDir $file.Name) -Force
+            $moved += $file.Name
+        }
+    }
+    return $moved
+}
+
 function Test-AndroidApkContents {
     param(
         [Parameter(Mandatory = $true)]
@@ -302,6 +342,12 @@ function Test-AndroidApkContents {
             if (-not (Test-ZipEntryExists -Zip $zip -Name $asset)) {
                 throw "APK verification failed. Missing required asset: $asset"
             }
+        }
+
+        # No game files in the APK, anywhere (the launcher starts without them).
+        $gameFiles = @($zip.Entries | Where-Object { Test-IsGameFolderAssembly -Name $_.Name } | ForEach-Object { $_.FullName })
+        if ($gameFiles.Count -gt 0) {
+            throw "APK verification failed. The APK contains files from the game's install folder: $($gameFiles -join ', ')"
         }
 
         $provenanceStream = $zip.GetEntry($harmonyProvenanceAsset).Open()

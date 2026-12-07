@@ -33,6 +33,11 @@ internal static partial class LauncherStartupFlow
             startup.SetPhase(PhaseLaunchRequested, "Preparing game startup...");
             await startup.WaitForVisibleStartupFrameAsync("startup status shown");
             await RunShaderWarmupIfNeededAsync(startup);
+            // Compile the game's C# in the background from here on, so first-use compile
+            // pauses happen off the main thread. Safe Start skips it, as a way out if it
+            // ever causes trouble. Game code first, then the Godot C# bindings.
+            if (!startup.ShouldSkipShaderWarmup())
+                GamePrecompiler.StartInBackground(game.GetType().Assembly, typeof(Node).Assembly);
             if (await InitializeSettingsAndSavesAsync(startup))
                 await RunGameStartupAsync(startup);
         }

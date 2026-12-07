@@ -8,8 +8,10 @@ namespace STS2Mobile.Launcher;
 // rendering them in a SubViewport, then writing a version marker to skip on future launches.
 internal sealed partial class ShaderWarmupScreen : Control
 {
-    private const int WarmupVersion = 9;
-    private const int WarmupTimeBudgetSeconds = 90;
+    // Raising this number makes every install run the warmup again once.
+    private const int WarmupVersion = 10;
+    // Longest the warmup may take before the game starts anyway.
+    private const int WarmupTimeBudgetSeconds = 150;
     private const int WatchdogWarningSeconds = 45;
     private TaskCompletionSource<bool> _tcs;
     private Label _statusLabel;
@@ -87,8 +89,8 @@ internal sealed partial class ShaderWarmupScreen : Control
     {
         private const int DefaultBatchSize = 8;
         private const int AndroidBatchSize = 1;
-        private const int AndroidLargeMaterialThreshold = 512;
-        private const int AndroidLargeMaterialLimit = 128;
+        // Materials drawn per two frames in the full Android warmup.
+        private const int AndroidFullBatchSize = 4;
         private const int PreviousRenderCrashLimit = 64;
         private ShaderWarmupRenderPlan(string name, string reason, int totalMaterialCount, int targetMaterialCount, int batchSize, bool previousRenderCrashSuspected)
         {
@@ -116,9 +118,13 @@ internal sealed partial class ShaderWarmupScreen : Control
                 return Create("android-render-crash-recovery", "Previous shader warmup marker stopped during rendering; using a minimal compatibility warmup to avoid a crash loop", normalizedTotal, PreviousRenderCrashLimit, AndroidBatchSize, previousRenderCrashSuspected);
             }
 
-            if (OperatingSystem.IsAndroid() && normalizedTotal > AndroidLargeMaterialThreshold)
+            // Android used to stop at 128 materials when the game had more than 512, which left
+            // most shaders to compile mid-game (a stutter the first time each effect appears).
+            // Warm all of them, a few per frame. If a driver cannot take it, the previous-crash
+            // plan above takes over on the next start, and the time budget still caps the wait.
+            if (OperatingSystem.IsAndroid())
             {
-                return Create("android-bounded-large-shader-set", "Android shader set is large; using bounded compatibility warmup so startup is not blocked by driver/resource pressure", normalizedTotal, AndroidLargeMaterialLimit, AndroidBatchSize, previousRenderCrashSuspected);
+                return Create("android-full", "Full shader warmup in small batches so shaders are not compiled mid-game", normalizedTotal, normalizedTotal, AndroidFullBatchSize, previousRenderCrashSuspected);
             }
 
             return Create("full", "Full shader warmup selected", normalizedTotal, normalizedTotal, DefaultBatchSize, previousRenderCrashSuspected);

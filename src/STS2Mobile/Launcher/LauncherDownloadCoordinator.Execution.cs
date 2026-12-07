@@ -166,6 +166,8 @@ internal sealed partial class LauncherDownloadCoordinator
     internal void UpdateDownloadProgress(DepotDownloader.DownloadProgress progress)
     {
         progress.ApplyTo(_view.SetDownloadProgress);
+        // Same progress to the Android notification (it throttles itself to one update a second).
+        progress.ApplyTo(DownloadNotification.Progress);
         _view.SetDownloadPauseAvailable(_model.CanPauseDownload);
     }
 
@@ -181,6 +183,8 @@ internal sealed partial class LauncherDownloadCoordinator
         try
         {
             await _model.PauseDownloadAsync();
+            // The download has stopped by the player's choice: swap the progress notification for a "paused" one.
+            DownloadNotification.Paused();
         }
         catch (Exception error)
         {

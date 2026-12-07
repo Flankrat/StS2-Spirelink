@@ -11,6 +11,11 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+  <!-- Download progress notification, and the foreground service that keeps a download
+       running while the app is in the background (see DownloadKeepAliveService). -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <!-- External storage: manual mod import directory -->
   <uses-permission
     android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -85,6 +90,11 @@
       android:screenOrientation="fullSensor"
       android:resizeableActivity="true"
       tools:ignore="UnusedAttribute"
+    />
+    <service
+      android:name=".DownloadKeepAliveService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync"
     />
     <provider
       android:name="androidx.core.content.FileProvider"

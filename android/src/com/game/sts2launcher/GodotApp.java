@@ -1503,6 +1503,17 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
+    // Called from C# (AndroidGodotAppBridge.UpdateDownloadNotification) to show, update or
+    // remove the download notification. state: progress, paused, done, failed or clear.
+    public void updateDownloadNotification(String state, int percent, String text) {
+        try {
+            DownloadNotifier.update(this, state, percent, text);
+        } catch (Throwable t) {
+            // A notification problem must never break the download itself.
+            Log.w(TAG, "Download notification update failed", t);
+        }
+    }
+
     public void restartApp() {
         Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (intent == null) {

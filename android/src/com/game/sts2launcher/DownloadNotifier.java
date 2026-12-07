@@ -1,0 +1,148 @@
+package com.game.sts2launcher;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.util.Log;
+
+/**
+ * Shows the game download in Android's notification area.
+ *
+ * While a download is running it also starts {@link DownloadKeepAliveService}, a foreground
+ * service whose only job is to tell Android "this app is busy": without it Android freezes
+ * the app a few seconds after the player switches away, and the download stops until they
+ * come back.
+ *
+ * States (sent from C# through GodotApp.updateDownloadNotification):
+ * progress = running, paused / done / failed = finished one way or another, clear = remove.
+ */
+final class DownloadNotifier {
+	private static final String TAG = "STS2Mobile";
+	private static final String CHANNEL_ID = "spirelink_downloads";
+	/** Notification shown while downloading; it belongs to the keep-alive service. */
+	static final int PROGRESS_ID = 4201;
+	/** Separate id for the end result, so stopping the service cannot remove it. */
+	private static final int RESULT_ID = 4202;
+	private static final int PERMISSION_REQUEST_CODE = 4203;
+	private static boolean permissionAsked;
+
+	private DownloadNotifier() {
+	}
+
+	static void update(Activity activity, String state, int percent, String text) {
+		Context context = activity.getApplicationContext();
+		NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+		if (manager == null) {
+			return;
+		}
+		ensureChannel(manager);
+
+		if ("progress".equals(state)) {
+			// Android 13+ only shows notifications after the player allows them; ask once.
+			askForPermissionOnce(activity);
+			Notification notification = build(context, state, percent, text);
+			manager.cancel(RESULT_ID);
+			if (!DownloadKeepAliveService.start(context, notification)) {
+				// Service could not start (rare); still show plain progress.
+				manager.notify(PROGRESS_ID, notification);
+			} else if (DownloadKeepAliveService.isRunning()) {
+				manager.notify(PROGRESS_ID, notification);
+			}
+			return;
+		}
+
+		// Every other state means the download is no longer running.
+		DownloadKeepAliveService.stop(context);
+		manager.cancel(PROGRESS_ID);
+		if ("clear".equals(state)) {
+			manager.cancel(RESULT_ID);
+			return;
+		}
+		manager.notify(RESULT_ID, build(context, state, percent, text));
+	}
+
+	/** A generic "downloading" notification for the keep-alive service when it has none of its own. */
+	static Notification placeholder(Context context) {
+		NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+		if (manager != null) {
+			ensureChannel(manager);
+		}
+		return build(context, "progress", 0, "");
+	}
+
+	/** Low-importance channel: visible, but no sound or pop-up for every progress change. */
+	private static void ensureChannel(NotificationManager manager) {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || manager.getNotificationChannel(CHANNEL_ID) != null) {
+			return;
+		}
+		NotificationChannel channel = new NotificationChannel(
+			CHANNEL_ID, "Game downloads", NotificationManager.IMPORTANCE_LOW);
+		channel.setDescription("Progress of game file downloads");
+		manager.createNotificationChannel(channel);
+	}
+
+	private static void askForPermissionOnce(Activity activity) {
+		if (Build.VERSION.SDK_INT < 33 || permissionAsked) {
+			return;
+		}
+		permissionAsked = true;
+		if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+			return;
+		}
+		activity.runOnUiThread(() -> {
+			try {
+				activity.requestPermissions(
+					new String[] { Manifest.permission.POST_NOTIFICATIONS }, PERMISSION_REQUEST_CODE);
+			} catch (RuntimeException e) {
+				Log.w(TAG, "Could not ask for notification permission", e);
+			}
+		});
+	}
+
+	private static Notification build(Context context, String state, int percent, String text) {
+		Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+			? new Notification.Builder(context, CHANNEL_ID)
+			: new Notification.Builder(context);
+
+		String title;
+		int icon;
+		boolean running = "progress".equals(state);
+		if (running) {
+			title = "Downloading game files";
+			icon = android.R.drawable.stat_sys_download;
+			// A bar with a real percentage when known; a moving bar while checking/preparing.
+			builder.setProgress(100, Math.max(0, Math.min(100, percent)), percent <= 0);
+		} else if ("done".equals(state)) {
+			title = "Game download finished";
+			icon = android.R.drawable.stat_sys_download_done;
+		} else if ("paused".equals(state)) {
+			title = "Game download paused";
+			icon = android.R.drawable.ic_media_pause;
+		} else {
+			title = "Game download failed";
+			icon = android.R.drawable.stat_notify_error;
+		}
+
+		builder.setSmallIcon(icon)
+			.setContentTitle(title)
+			.setContentText(text == null ? "" : text)
+			.setOngoing(running)
+			.setOnlyAlertOnce(true)
+			.setAutoCancel(!running);
+
+		// Tapping the notification brings the launcher back to the front.
+		Intent open = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+		if (open != null) {
+			builder.setContentIntent(PendingIntent.getActivity(
+				context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+		}
+		return builder.build();
+	}
+}

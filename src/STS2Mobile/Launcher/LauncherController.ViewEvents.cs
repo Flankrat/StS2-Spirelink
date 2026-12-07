@@ -30,6 +30,7 @@ internal sealed partial class LauncherController
             _updates.RunAppUpdateCheck
         );
         _view.PauseDownloadRequested += _downloads.PausePressed;
+        _view.SaveRestoreRequested += SaveRestorePressed;
         _view.DestinationSelected += OnDestinationSelected;
     }
 }

@@ -1247,6 +1247,8 @@ public class GodotApp extends GodotActivity {
 		recordAppLifecycleEvent("activity onResume");
 		// On screen again: the engine's own frames flush the shader queue from here on.
 		backgroundPumpActive = false;
+		// Android may reset the display mode while the app was away.
+		if (targetFrameRate > 0) RefreshRateController.apply(this, targetFrameRate);
 	}
 
 	@Override
@@ -1441,6 +1443,15 @@ public class GodotApp extends GodotActivity {
 	public String getNativeLibraryPath(String fileName) {
 		String dir = getApplicationInfo().nativeLibraryDir;
 		return dir == null ? "" : new File(dir, fileName).getAbsolutePath();
+	}
+
+	// The game's FPS limit, so the screen runs at a refresh rate that paces it evenly
+	// (RefreshRateController). 0 = never set: Android's default mode.
+	private volatile int targetFrameRate;
+
+	public void setTargetFrameRate(int fps) {
+		targetFrameRate = fps;
+		RefreshRateController.apply(this, fps);
 	}
 
 	// For crash reports: a report is only offered for the build that wrote it.

@@ -12,7 +12,7 @@ internal sealed partial class LauncherSteamSession
         string? userPrefix = null
     )
     {
-        SaveSyncService.ReportFailure(SaveSyncService.FailureKindFor(ex));
+        SaveSyncService.ReportSessionFailure(ex);
         var authFailure = SteamAuthFailureReport.From(ex);
         LauncherLaunchMarkers.RecordSteamAuthFailure(authFailure, logContext);
         PatchHelper.Log($"[Launcher] {logContext}: {ex}");

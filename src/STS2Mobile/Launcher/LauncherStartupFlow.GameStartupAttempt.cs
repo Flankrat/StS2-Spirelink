@@ -26,6 +26,7 @@ internal static partial class LauncherStartupFlow
                     await stage.WaitAsync(task);
                 }
                 LauncherGameStartupRecovery.MarkGameStartupCompleted(Game, GameNode);
+                GraphicsSettingsPatches.AttachRuntime(GameNode);
                 Operation.SetStage(LauncherStartupStage.WaitingForMenu);
                 SetStatus("Waiting for the game menu...");
                 var startup = this;

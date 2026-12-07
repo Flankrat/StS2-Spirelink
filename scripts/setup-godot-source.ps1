@@ -31,6 +31,30 @@ if ($godotCommitExitCode -ne 0 -or $actualGodotCommit -ne $expectedGodotCommit) 
 
 Apply-GodotPatches -GodotDir $GodotDir -Root $root
 
+# Swappy (Android frame pacing). Godot links it only when the prebuilt static libraries for all
+# four Android ABIs are in thirdparty/swappy-frame-pacing; without them the engine builds anyway
+# but presents frames unevenly, which shows up as stutter even at a steady frame rate. Godot's
+# own builds use this release; the hash pins the exact archive.
+$swappyUrl = "https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip"
+$swappySha256 = "2dd05484de29a3040106658d6f95915778fd71abc3261130eada6090ed1c153d"
+$swappyDir = Join-Path $GodotDir "thirdparty\swappy-frame-pacing"
+if (-not (Test-Path -LiteralPath (Join-Path $swappyDir "arm64-v8a\libswappy_static.a"))) {
+    $swappyZip = Join-Path ([IO.Path]::GetTempPath()) "godot-swappy-2025-01-31.zip"
+    Write-Host "Downloading Swappy frame pacing: $swappyUrl"
+    Invoke-WebRequest -UseBasicParsing -Uri $swappyUrl -OutFile $swappyZip
+    $actualSwappySha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $swappyZip).Hash.ToLowerInvariant()
+    if ($actualSwappySha256 -ne $swappySha256) {
+        throw "godot-swappy.zip SHA-256 is $actualSwappySha256, expected $swappySha256."
+    }
+    # Only the per-ABI library folders go next to Godot's bundled Swappy headers, so Godot's own
+    # LICENSE file there is left as it is.
+    $swappyTemp = Join-Path ([IO.Path]::GetTempPath()) "godot-swappy-2025-01-31"
+    Expand-Archive -LiteralPath $swappyZip -DestinationPath $swappyTemp -Force
+    foreach ($abi in "arm64-v8a", "armeabi-v7a", "x86", "x86_64") {
+        Copy-Item -LiteralPath (Join-Path $swappyTemp $abi) -Destination $swappyDir -Recurse -Force
+    }
+}
+
 if (-not (Test-Path -LiteralPath $venvDir)) {
     python -m venv $venvDir
 }

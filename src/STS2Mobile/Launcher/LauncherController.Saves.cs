@@ -154,7 +154,7 @@ internal sealed partial class LauncherController
         catch (Exception ex)
         {
             PatchHelper.Log(
-                $"[Cloud] Manual synchronization task failed: {ex.GetType().Name}"
+                $"[Cloud] Manual synchronization task failed: {ex.GetType().Name}: {ex.Message}"
             );
             ReleaseSaveSyncOperation();
             QueueSaveSyncUiCompletion(FinishSaveSyncFailure);

@@ -21,6 +21,12 @@ internal sealed partial class LauncherView
         _parent.AddChild(BuildReportDialog(message, placeholder, CurrentConfirmationProfile(), onSend));
     }
 
+    // A list of choices (one button each) plus Cancel; onChosen gets the chosen index.
+    internal void ShowChoiceDialog(string message, System.Collections.Generic.IReadOnlyList<string> choices, Action<int> onChosen)
+    {
+        _parent.AddChild(BuildChoiceDialog(message, choices, CurrentConfirmationProfile(), onChosen));
+    }
+
     internal void ShowConfirmation(string message, Action onConfirmed)
     {
         _parent.AddChild(BuildConfirmationDialog(message, CurrentConfirmationProfile(), onConfirmed));

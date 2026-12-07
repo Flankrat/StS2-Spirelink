@@ -55,6 +55,59 @@ internal sealed partial class LauncherView
         return dialog;
     }
 
+    // Same look as the confirmation dialog, with one button per choice (scrolls when long) and
+    // Cancel at the bottom.
+    private static ColorRect BuildChoiceDialog(string message, System.Collections.Generic.IReadOnlyList<string> choices, LauncherLayoutProfile profile, Action<int> onChosen)
+    {
+        var scale = profile.Scale;
+        var dialog = new ColorRect
+        {
+            Color = LauncherComponentTheme.DialogOverlay,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        dialog.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var center = BuildDialogCenter();
+        var dialogBox = BuildDialogBox(scale);
+        var vbox = BuildDialogContentBox(scale);
+        dialogBox.AddChild(vbox);
+        vbox.AddChild(BuildDialogMessageArea(message, profile));
+        var list = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Pass };
+        list.AddThemeConstantOverride(LauncherComponentTheme.ThemeSeparation, LauncherComponentTheme.ScaleInt(scale, LauncherComponentTheme.DialogButtonSeparation));
+        var scroll = new ScrollContainer
+        {
+            MouseFilter = Control.MouseFilterEnum.Pass,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(DialogMessageWidth(profile), Math.Min(choices.Count, 4) * LauncherComponentTheme.ScaleInt(scale, LauncherComponentTheme.DialogButtonHeight + LauncherComponentTheme.DialogButtonSeparation)),
+        };
+        scroll.AddChild(list);
+        vbox.AddChild(scroll);
+        var dismissed = false;
+        for (var i = 0; i < choices.Count; i++)
+        {
+            var index = i;
+            var button = BuildDialogButton(choices[i], scale, () =>
+            {
+                if (dismissed)
+                    return;
+                dismissed = true;
+                dialog.QueueFree();
+                onChosen(index);
+            }, LauncherButtonStyles.ApplySupportAction);
+            button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            list.AddChild(button);
+        }
+        var cancel = BuildDialogButton("Cancel", scale, () =>
+        {
+            dismissed = true;
+            dialog.QueueFree();
+        }, LauncherButtonStyles.ApplyPrimaryAction);
+        ApplyDialogButtonLayout(cancel, profile);
+        vbox.AddChild(cancel);
+        center.AddChild(dialogBox);
+        dialog.AddChild(center);
+        return dialog;
+    }
+
     private static CenterContainer BuildDialogCenter()
     {
         var center = new CenterContainer();

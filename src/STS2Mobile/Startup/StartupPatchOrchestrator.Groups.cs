@@ -46,6 +46,7 @@ internal static partial class StartupPatchOrchestrator
                 new("Card reward", CardRewardPatches.Apply),
                 new("Early access disclaimer", EarlyAccessDisclaimerPatches.Apply),
                 new("Combat background", CombatBackgroundPatches.Apply),
+                new("Graphics performance settings", GraphicsSettingsPatches.Apply),
             }
         );
 

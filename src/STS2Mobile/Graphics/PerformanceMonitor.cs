@@ -1,0 +1,238 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using Godot;
+
+namespace STS2Mobile.Graphics;
+
+// In-game performance overlay and frame-time log, both off by default and switched in the game's
+// Graphics settings. They answer "what kind of stutter is this": a steady low frame rate (too
+// much work every frame), single long frames (loading, shader compiles, garbage collection) or a
+// rate that drops after a few minutes (the phone heating up and slowing down).
+//
+// The overlay shows, refreshed twice a second: frames per second, average and worst frame time,
+// the render scale and size, and the screen's refresh rate. The log writes one line per second
+// to user://logs/frame-times.csv with the same numbers plus how many frames took more than twice
+// the target time, so a whole play session can be read back afterwards.
+internal sealed partial class PerformanceMonitor : CanvasLayer
+{
+    private const string SettingsFile = "spirelink_performance.cfg";
+    private const long MaxLogBytes = 4 * 1024 * 1024; // then the old log becomes .old.csv
+
+    private static PerformanceMonitor _current;
+    private static bool _loaded;
+    private static bool _overlay;
+    private static bool _frameLog;
+
+    // Separate windows: the overlay summarizes half a second, the log one second.
+    private readonly List<double> _overlayMs = new(128);
+    private readonly List<double> _logMs = new(256);
+    private Label _label;
+    private double _sinceOverlay;
+    private double _sinceLog;
+    private StreamWriter _log;
+
+    internal static bool OverlayEnabled
+    {
+        get
+        {
+            Load();
+            return _overlay;
+        }
+    }
+
+    internal static bool FrameLogEnabled
+    {
+        get
+        {
+            Load();
+            return _frameLog;
+        }
+    }
+
+    internal static string LogPath => ProjectSettings.GlobalizePath("user://logs/frame-times.csv");
+    private static string SettingsPath => ProjectSettings.GlobalizePath("user://" + SettingsFile);
+
+    private static void Load()
+    {
+        if (_loaded)
+            return;
+        _loaded = true;
+        try
+        {
+            if (!File.Exists(SettingsPath))
+                return;
+            foreach (var line in File.ReadAllLines(SettingsPath))
+            {
+                var parts = line.Split('=', 2);
+                if (parts.Length != 2)
+                    continue;
+                var on = parts[1].Trim() == "1";
+                if (parts[0].Trim() == "overlay")
+                    _overlay = on;
+                else if (parts[0].Trim() == "frame_log")
+                    _frameLog = on;
+            }
+        }
+        catch (Exception e)
+        {
+            PatchHelper.Log("[Graphics] Performance settings unreadable: " + e.GetType().Name);
+        }
+    }
+
+    internal static void SetOverlay(bool on)
+    {
+        Load();
+        _overlay = on;
+        Save();
+        if (GodotObject.IsInstanceValid(_current))
+            _current.ApplySettings();
+    }
+
+    internal static void SetFrameLog(bool on)
+    {
+        Load();
+        _frameLog = on;
+        Save();
+        if (GodotObject.IsInstanceValid(_current))
+            _current.ApplySettings();
+    }
+
+    private static void Save()
+    {
+        try
+        {
+            File.WriteAllText(SettingsPath, $"overlay={(_overlay ? 1 : 0)}\nframe_log={(_frameLog ? 1 : 0)}\n");
+        }
+        catch (Exception e)
+        {
+            PatchHelper.Log("[Graphics] Performance settings not saved: " + e.GetType().Name);
+        }
+    }
+
+    // Called once the game is running.
+    internal static void Attach(Window root)
+    {
+        if (GodotObject.IsInstanceValid(_current) || root == null)
+            return;
+        // Above the game's own layers; keeps counting while the game is paused.
+        _current = new PerformanceMonitor { Name = "SpirelinkPerformanceMonitor", Layer = 128, ProcessMode = ProcessModeEnum.Always };
+        root.CallDeferred(Node.MethodName.AddChild, _current);
+    }
+
+    public override void _Ready()
+    {
+        Load();
+        _label = new Label
+        {
+            Position = new Vector2(12, 12),
+            MouseFilter = Control.MouseFilterEnum.Ignore, // never takes touches from the game
+        };
+        _label.AddThemeFontSizeOverride("font_size", 22);
+        _label.AddThemeColorOverride("font_color", new Color(1, 1, 1));
+        _label.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0));
+        _label.AddThemeConstantOverride("outline_size", 6);
+        AddChild(_label);
+        ApplySettings();
+    }
+
+    private void ApplySettings()
+    {
+        _label.Visible = _overlay;
+        SetProcess(_overlay || _frameLog);
+        if (_frameLog && _log == null)
+            OpenLog();
+        else if (!_frameLog && _log != null)
+            CloseLog();
+        _overlayMs.Clear();
+        _logMs.Clear();
+        _sinceOverlay = _sinceLog = 0;
+    }
+
+    public override void _Process(double delta)
+    {
+        var ms = delta * 1000.0;
+        if (_overlay)
+        {
+            _overlayMs.Add(ms);
+            _sinceOverlay += delta;
+            if (_sinceOverlay >= 0.5)
+            {
+                _label.Text = OverlayText(PerformanceMath.Summarize(_overlayMs, _sinceOverlay, Engine.MaxFps));
+                _overlayMs.Clear();
+                _sinceOverlay = 0;
+            }
+        }
+        if (_frameLog)
+        {
+            _logMs.Add(ms);
+            _sinceLog += delta;
+            if (_sinceLog >= 1.0)
+            {
+                WriteLogLine(PerformanceMath.Summarize(_logMs, _sinceLog, Engine.MaxFps));
+                _logMs.Clear();
+                _sinceLog = 0;
+            }
+        }
+    }
+
+    private static string OverlayText(PerformanceMath.FrameSummary s)
+    {
+        var size = RenderScale.RenderSize;
+        var hz = DisplayServer.ScreenGetRefreshRate();
+        return string.Format(CultureInfo.InvariantCulture,
+            "{0:0} fps  {1:0.0} ms (worst {2:0.0})\nrender {3}% {4}x{5}  {6:0} Hz",
+            s.Fps, s.AverageMs, s.WorstMs, RenderScale.Percent, size.X, size.Y, hz);
+    }
+
+    private void OpenLog()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath));
+            // One old log is kept; it never grows past a few MB.
+            if (File.Exists(LogPath) && new FileInfo(LogPath).Length > MaxLogBytes)
+                File.Move(LogPath, Path.ChangeExtension(LogPath, ".old.csv"), overwrite: true);
+            var isNew = !File.Exists(LogPath);
+            _log = new StreamWriter(LogPath, append: true) { AutoFlush = true };
+            if (isNew)
+                _log.WriteLine("utc,fps,avg_ms,worst_ms,slow_frames,render_percent,fps_limit,refresh_hz");
+            PatchHelper.Log("[Graphics] Frame-time log on: " + LogPath);
+        }
+        catch (Exception e)
+        {
+            _log = null;
+            PatchHelper.Log("[Graphics] Frame-time log failed to open: " + e.GetType().Name);
+        }
+    }
+
+    private void CloseLog()
+    {
+        _log?.Dispose();
+        _log = null;
+        PatchHelper.Log("[Graphics] Frame-time log off");
+    }
+
+    private void WriteLogLine(PerformanceMath.FrameSummary s)
+    {
+        try
+        {
+            _log?.WriteLine(string.Format(CultureInfo.InvariantCulture, "{0:O},{1:0.0},{2:0.00},{3:0.00},{4},{5},{6},{7:0}",
+                DateTime.UtcNow, s.Fps, s.AverageMs, s.WorstMs, s.SlowFrames, RenderScale.Percent, Engine.MaxFps,
+                DisplayServer.ScreenGetRefreshRate()));
+        }
+        catch (Exception e)
+        {
+            PatchHelper.Log("[Graphics] Frame-time log stopped: " + e.GetType().Name);
+            CloseLog();
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        CloseLog();
+        if (ReferenceEquals(_current, this))
+            _current = null;
+    }
+}

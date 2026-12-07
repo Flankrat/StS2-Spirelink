@@ -5,6 +5,8 @@ namespace STS2Mobile.Launcher.Sections;
 
 internal sealed partial class ActionSection
 {
+    private Button _saveRestoreButton;
+
     private (
         VBoxContainer Group,
         Button SyncNowButton,
@@ -108,6 +110,18 @@ internal sealed partial class ActionSection
         push.AccessibilityName = "Send saves to Steam";
         LauncherButtonStyles.ApplySupportAction(push, scale);
 
+        // Local backups taken before saves were replaced (SaveSnapshots).
+        var restore = AddActionButton(
+            actions,
+            "Restore a backup",
+            scale,
+            () => SaveRestorePressed?.Invoke()
+        );
+        restore.Name = "SaveRestoreBackup";
+        restore.AccessibilityName = "Restore a local save backup";
+        LauncherButtonStyles.ApplySupportAction(restore, scale);
+        _saveRestoreButton = restore;
+
         return (
             group,
             syncNow,
@@ -125,6 +139,8 @@ internal sealed partial class ActionSection
         _saveSyncNowButton.Disabled = disabled;
         _savePullButton.Disabled = disabled;
         _savePushButton.Disabled = disabled;
+        if (_saveRestoreButton != null)
+            _saveRestoreButton.Disabled = disabled;
     }
 
     internal void SetSaveSyncPresentation(LauncherSaveSyncPresentation presentation)

@@ -80,8 +80,9 @@ internal sealed partial class LauncherSessionCoordinator
 
         internal void Apply(LauncherView view, LauncherLaunchCoordinator launch)
         {
-            SaveSyncService.ReportFailure(
-                SaveSyncService.SyncFailureKind.Other
+            // Steam could not be reached in time: saves are unreachable, not failed to sync.
+            SaveSyncService.ReportAvailability(
+                SaveSyncService.SyncAvailability.Unavailable
             );
 
             if (_readiness != null && _launchAction.HasValue)

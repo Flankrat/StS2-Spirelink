@@ -17,6 +17,11 @@ internal sealed partial class LauncherView
         remove => Download.PauseRequested -= value;
     }
     private ActionSection Actions { get; }
+    internal event Action SaveRestoreRequested
+    {
+        add => Actions.SaveRestorePressed += value;
+        remove => Actions.SaveRestorePressed -= value;
+    }
     private VBoxContainer HomeSections { get; }
     private ScrollContainer PrimaryScroll { get; }
     private Control FirstRunGuide { get; }

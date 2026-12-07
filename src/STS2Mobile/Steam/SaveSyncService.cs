@@ -197,6 +197,7 @@ internal sealed class SaveSyncService
     private SyncAvailability _availability;
     private SyncFailureKind _lastFailureKind;
     private bool _statusRecordValid;
+    private readonly SaveSnapshots _snapshots;
 
     private SaveSyncService(
         AndroidLocalSaveStore local,
@@ -212,6 +213,7 @@ internal sealed class SaveSyncService
         _transportFactory = transportFactory;
         _statePath = StatePath(local.RootPath, _accountName);
         _statusPath = StatusPath(local.RootPath, _accountName);
+        _snapshots = new SaveSnapshots(SaveSnapshots.DirectoryFor(local.RootPath));
         _state = LoadState();
         var status = LoadStatus();
         _statusRecordValid = status != null;
@@ -310,6 +312,39 @@ internal sealed class SaveSyncService
             service = _active;
 
         service?.PersistFailureAsync(failureKind).GetAwaiter().GetResult();
+    }
+
+    // What a failed Steam session (sign-in, download, branch check...) means for save sync.
+    // Only two cases say anything about saves: the sign-in must be redone, or there is no network.
+    // Anything else, such as a download dropped on weak mobile data, is not a sync failure; it
+    // used to be recorded as one, which left "Sync failed" on the home screen until the next
+    // successful sync even though no sync had run.
+    internal enum SessionFailureEffect
+    {
+        None,
+        SignInRequired,
+        Offline,
+    }
+
+    internal static SessionFailureEffect EffectOfSessionFailure(Exception exception)
+        => FailureKindFor(exception) switch
+        {
+            SyncFailureKind.Authentication => SessionFailureEffect.SignInRequired,
+            SyncFailureKind.Offline => SessionFailureEffect.Offline,
+            _ => SessionFailureEffect.None,
+        };
+
+    internal static void ReportSessionFailure(Exception exception)
+    {
+        switch (EffectOfSessionFailure(exception))
+        {
+            case SessionFailureEffect.SignInRequired:
+                ReportFailure(SyncFailureKind.Authentication);
+                break;
+            case SessionFailureEffect.Offline:
+                ReportAvailability(SyncAvailability.Unavailable);
+                break;
+        }
     }
 
     internal static void NotifyGameplayMutationCommitted(string path)
@@ -795,8 +830,9 @@ internal sealed class SaveSyncService
         catch (Exception ex)
         {
             ResetTransport();
+            // The message too, so an exported launcher log says why, not only what kind.
             PatchHelper.Log(
-                $"[Cloud] Save synchronization failed: {ex.GetType().Name}"
+                $"[Cloud] Save synchronization failed: {ex.GetType().Name}: {ex.Message}"
             );
             return await FailedAsync(
                 ex.GetType().Name,
@@ -1026,6 +1062,7 @@ internal sealed class SaveSyncService
             await WriteStateAsync(interruptedState, cancellationToken)
                 .ConfigureAwait(false);
             interruptedStateWritten = true;
+            BackupBeforeReplacing(local, "before-steam-saves");
             PatchHelper.Log("[Cloud] Pull apply started");
 
             var changed = ApplyStagedPull(
@@ -1125,6 +1162,90 @@ internal sealed class SaveSyncService
             changed++;
         }
         return changed;
+    }
+
+    // A local backup of the saves about to be replaced. A failed backup does not stop the
+    // sync (the sync itself is verified), but it is logged.
+    private void BackupBeforeReplacing(CapturedSaveSet local, string reason)
+    {
+        try
+        {
+            var files = local.Files.ToDictionary(f => f.Key, f => f.Value.Bytes, StringComparer.Ordinal);
+            var name = _snapshots.Create(files, reason, DateTimeOffset.UtcNow);
+            PatchHelper.Log(name == null
+                ? "[Cloud] Local backup unchanged since the last one"
+                : $"[Cloud] Local backup taken: {name} ({files.Count} files)");
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"[Cloud] Local backup failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    // Local backups, newest first (empty when no account is active).
+    internal static IReadOnlyList<SaveSnapshots.Snapshot> ListSnapshots()
+    {
+        SaveSyncService service;
+        lock (ActiveLock)
+            service = _active;
+        try
+        {
+            return service?._snapshots.List() ?? Array.Empty<SaveSnapshots.Snapshot>();
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"[Cloud] Local backups unreadable: {ex.GetType().Name}");
+            return Array.Empty<SaveSnapshots.Snapshot>();
+        }
+    }
+
+    // Puts a backup back: the current saves are backed up first, then every save file is made
+    // equal to the backup (files missing from it are removed). The next sync sends the result to
+    // Steam Cloud like any other change made on this device.
+    internal static async Task<string> RestoreSnapshotAsync(string name, CancellationToken cancellationToken)
+    {
+        SaveSyncService service;
+        lock (ActiveLock)
+            service = _active;
+        if (service == null)
+            return "Sign in to Steam first.";
+        return await service.RestoreAsync(name, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<string> RestoreAsync(string name, CancellationToken cancellationToken)
+    {
+        await _syncLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var backup = _snapshots.Read(name);
+            var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var (path, bytes) in backup)
+            {
+                if (!TryGetManagedSavePath(path, out var canonical))
+                    throw new InvalidDataException("Not a save file: " + path);
+                files[canonical] = bytes;
+            }
+            var current = CaptureStableLocalSet(out _);
+            BackupBeforeReplacing(current, "before-restore");
+            foreach (var (path, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
+                _localStore.WriteFile(path, bytes);
+            foreach (var path in current.Files.Keys)
+            {
+                if (!files.ContainsKey(path))
+                    _localStore.DeleteFile(path);
+            }
+            PatchHelper.Log($"[Cloud] Restored local backup {name} ({files.Count} files)");
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException)
+        {
+            PatchHelper.Log($"[Cloud] Restore of {name} failed: {ex.GetType().Name}: {ex.Message}");
+            return "The backup could not be restored: " + ex.Message;
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
     }
 
     private async Task RestoreStateAfterFailedPullAsync(

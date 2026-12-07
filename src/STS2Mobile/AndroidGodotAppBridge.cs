@@ -129,6 +129,10 @@ internal static class AndroidGodotAppBridge
             () => (int)(GetInstanceOnCurrentThread()?.Call("getVersionCode") ?? 0)
         );
 
+    // Asks Android for the refresh rate that best fits this FPS limit (RefreshRateController).
+    internal static void SetTargetFrameRate(int fps)
+        => CallVoid("setTargetFrameRate", fps);
+
     internal static void CheckLauncherAppUpdates(bool manual)
         => CallVoid("checkLauncherAppUpdates", manual);
 

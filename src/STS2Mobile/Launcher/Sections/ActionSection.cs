@@ -26,6 +26,7 @@ internal sealed partial class ActionSection : VBoxContainer
     internal event Action SaveSyncNowPressed;
     internal event Action SavePullPressed;
     internal event Action SavePushPressed;
+    internal event Action SaveRestorePressed;
     internal event Action WorkshopSyncPressed;
     internal event Action WorkshopClearPressed;
     internal event Action ModsSelectionChanged;

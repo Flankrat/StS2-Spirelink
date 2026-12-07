@@ -9,14 +9,13 @@ namespace STS2Mobile.Launcher;
 internal sealed partial class ShaderWarmupScreen : Control
 {
     // Raising this number makes every install run the warmup again once.
-    private const int WarmupVersion = 12;
+    private const int WarmupVersion = 13;
     // Longest the warmup may take before the game starts anyway. Long, because the first run
     // compiles several hundred particle shaders at up to a second each; the Skip button is
     // the way out for anyone who does not want to wait.
     private const int WarmupTimeBudgetSeconds = 600;
     // The running warmup's deadline, so the Skip button can end it.
     private LauncherMonotonicDeadline _activeDeadline;
-    private const int WatchdogWarningSeconds = 45;
     private TaskCompletionSource<bool> _tcs;
     private Label _statusLabel;
     private Label _detailLabel;
@@ -185,7 +184,6 @@ internal sealed partial class ShaderWarmupScreen : Control
     private async Task RunWarmupTaskAsync()
     {
         _warmupFinished = false;
-        _ = WatchWarmupDurationAsync();
         var deadline = LauncherMonotonicDeadline.Start(TimeSpan.FromSeconds(WarmupTimeBudgetSeconds));
         _activeDeadline = deadline;
         try
@@ -206,15 +204,6 @@ internal sealed partial class ShaderWarmupScreen : Control
         }
 
         _tcs?.TrySetResult(true);
-    }
-
-    private async Task WatchWarmupDurationAsync()
-    {
-        await Task.Delay(TimeSpan.FromSeconds(WatchdogWarningSeconds));
-        if (_warmupFinished)
-            return;
-        WriteWarmupStatus("watchdog-warning", $"Shader warmup still active after {WatchdogWarningSeconds}s");
-        PatchHelper.Log(Message.WatchdogWarning(WatchdogWarningSeconds));
     }
 
     private async Task WaitPostDrawAsync(LauncherMonotonicDeadline deadline)

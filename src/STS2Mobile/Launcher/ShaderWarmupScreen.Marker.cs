@@ -63,7 +63,10 @@ internal sealed partial class ShaderWarmupScreen
             if (!File.Exists(StatusMarkerPath))
                 return false;
             var status = File.ReadAllText(StatusMarkerPath);
-            return ContainsStatus(status, "Status: rendering") || ContainsStatus(status, "Status: rendering-batch") || ContainsStatus(status, "Status: watchdog-warning");
+            // Only a warmup that stopped inside the render pass counts. The old 45 s watchdog
+            // status is gone: it fired during slow scans too, so closing the app mid-scan was
+            // read as a render crash and the next run warmed 64 shaders instead of all 1780.
+            return ContainsStatus(status, "Status: rendering") || ContainsStatus(status, "Status: rendering-batch");
         }
         catch (Exception ex)
         {

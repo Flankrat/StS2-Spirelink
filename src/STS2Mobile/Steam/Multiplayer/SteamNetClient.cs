@@ -47,7 +47,7 @@ internal sealed class SteamNetClient : NetClient
             await GameThread.Switch();
             MultiplayerReport.Step("library", "Loading the networking library...");
             SteamMultiplayerLibrary.Prepare();
-            _session = new SteamMultiplayerSession(account, token);
+            _session = new SteamMultiplayerSession(account, token, MultiplayerKeepAliveSetting.Enabled);
             await _session.OpenAsync(host, cancellationToken);
             await GameThread.Switch();
             cancellationToken.ThrowIfCancellationRequested();
@@ -78,10 +78,19 @@ internal sealed class SteamNetClient : NetClient
     {
         if (!IsConnected)
             return;
+        // The player tapped Leave on the notification: end it as the game's own quit, so it goes
+        // back to the menu instead of showing a network error.
+        if (_session.LeftFromNotification)
+        {
+            PatchHelper.Log("[SteamMP] Leaving the game: Leave was tapped on the notification");
+            End(new NetErrorInfo(NetError.Quit, true));
+            return;
+        }
         try
         {
             _session.Pump();
-            while (_session.Native.PollEvent() is { } state)
+            // Next* read what arrived while the game was away first, then the connection.
+            while (_session.NextEvent() is { } state)
             {
                 if (state.State is NativeGns.StateClosedByPeer or NativeGns.StateProblemDetectedLocally)
                 {
@@ -91,7 +100,7 @@ internal sealed class SteamNetClient : NetClient
                 }
             }
             // A bounded batch keeps the frame short; each datagram is passed on whole.
-            for (var i = 0; i < 256 && IsConnected && _session.Native.Receive() is { } packet; i++)
+            for (var i = 0; i < 256 && IsConnected && _session.NextPacket() is { } packet; i++)
             {
                 var mode = (packet.Flags & NativeGns.SendReliable) != 0 ? NetTransferMode.Reliable : NetTransferMode.Unreliable;
                 _handler.OnPacketReceived(HostNetId, packet.Bytes, mode, packet.Channel);

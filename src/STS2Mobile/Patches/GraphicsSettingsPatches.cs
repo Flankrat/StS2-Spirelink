@@ -5,12 +5,14 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Saves;
 using STS2Mobile.Graphics;
+using STS2Mobile.Steam.Multiplayer;
 
 namespace STS2Mobile.Patches;
 
 // Phone settings inside the game's own Settings > Graphics panel:
 // - render resolution (RenderScale) and effects amount (PhoneControls), live sliders;
 // - right-click and reaction buttons (PhoneControls);
+// - staying connected to a friend's game in the background (MultiplayerKeepAliveSetting);
 // - performance overlay and frame-time log (PerformanceMonitor);
 // - FPS limit: the game's own list gets 40 and 45, the phone-friendly values between 30 and 60,
 //   and every change also picks a matching screen refresh rate (RefreshRateController in Java).
@@ -185,6 +187,8 @@ internal static class GraphicsSettingsPatches
 
         rows.AddChild(Toggle("Right-click button", PhoneControls.RightClickButton, PhoneControls.SetRightClickButton));
         rows.AddChild(Toggle("Reaction button (multiplayer)", PhoneControls.ReactionButton, PhoneControls.SetReactionButton));
+        // Off saves battery, but leaving the app then drops you from a friend's game after ~20 s.
+        rows.AddChild(Toggle("Stay connected in the background (multiplayer)", MultiplayerKeepAliveSetting.Enabled, MultiplayerKeepAliveSetting.Set));
         rows.AddChild(Toggle("Performance overlay", PerformanceMonitor.OverlayEnabled, PerformanceMonitor.SetOverlay));
         rows.AddChild(Toggle("Log frame times", PerformanceMonitor.FrameLogEnabled, PerformanceMonitor.SetFrameLog));
         return rows;

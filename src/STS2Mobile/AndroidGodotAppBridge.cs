@@ -23,13 +23,28 @@ internal static class AndroidGodotAppBridge
 
     // Foreground service + wake/Wi-Fi locks that keep a multiplayer connection alive in the
     // background (GodotApp.startMultiplayerKeepAlive, MultiplayerKeepAliveService.java).
-    internal static void SetMultiplayerKeepAlive(bool on, string text = "")
+    // friend: the host's name, shown in the notification.
+    internal static void SetMultiplayerKeepAlive(bool on, string friend = "")
     {
         if (on)
-            CallVoid("startMultiplayerKeepAlive", text ?? "");
+            CallVoid("startMultiplayerKeepAlive", friend ?? "");
         else
             CallVoid("stopMultiplayerKeepAlive");
     }
+
+    // True once after the player tapped Leave on the keep-alive notification.
+    internal static bool ConsumeMultiplayerLeaveRequest()
+        => AndroidBridgeDispatcher.Run(
+            () => (bool)(GetInstanceOnCurrentThread()?.Call("consumeMultiplayerLeaveRequest") ?? false)
+        );
+
+    // Audible alerts while the player is away (friend made a move / connection lost), and their
+    // removal once the player is back.
+    internal static void NotifyMultiplayerFriendActivity() => CallVoid("notifyMultiplayerFriendActivity");
+
+    internal static void NotifyMultiplayerLost(string reason) => CallVoid("notifyMultiplayerLost", reason ?? "");
+
+    internal static void ClearMultiplayerAlert() => CallVoid("clearMultiplayerAlert");
 
     // Turns the off-screen shader pump on (the RenderingServer's instance id) or off (0).
     // See GodotApp.setBackgroundEnginePump.

@@ -20,6 +20,9 @@
        (see MultiplayerKeepAliveService): its foreground service type, the CPU wake lock. -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <!-- Lets the one-time multiplayer offer open Android's "allow background use" prompt for this
+       app directly (MultiplayerBackgroundSetup); without it only the settings list could open. -->
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
   <!-- External storage: manual mod import directory -->
   <uses-permission
     android:name="android.permission.WRITE_EXTERNAL_STORAGE"

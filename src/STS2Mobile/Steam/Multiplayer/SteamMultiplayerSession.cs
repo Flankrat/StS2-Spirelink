@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
@@ -51,6 +52,31 @@ internal sealed class SteamMultiplayerSession : IDisposable
     private bool _backgroundPumpFailureLogged;
     private const int BackgroundPumpIntervalMs = 50;
     private const int GameStoppedPumpingMs = 250;
+    // While the game is away the background pump also reads what arrives, so it can tell the
+    // player about it. The game reads these queues first when it runs again (NextEvent/
+    // NextPacket), so nothing is lost or reordered. Only reliable packets are kept: unreliable
+    // ones (the game's 5-per-second heartbeats) are stale by then and may be dropped by design.
+    private readonly ConcurrentQueue<(int State, int Reason, string Detail)> _awayEvents = new();
+    private readonly ConcurrentQueue<(byte[] Bytes, int Flags, int Channel)> _awayPackets = new();
+    private const int MaxAwayPackets = 50_000; // a reliable packet can't be dropped; past this, give up
+    private volatile bool _away;
+    private int _awayPacketCount;
+    private bool _awayActivityNotified;
+    private bool _awayLostNotified;
+    // Foreground service and notification (setting: MultiplayerKeepAliveSetting).
+    private bool _keepAliveService = true;
+    private volatile bool _serviceOn;
+    private string _hostName = "";
+    // Leave button on the notification: polled once a second, acted on in the background only
+    // once the game has been still this long (so the game thread is not mid-frame).
+    private Timer _leavePoll;
+    private int _leavePollBusy;
+    private volatile bool _leftFromNotification;
+    private const int LeavePollIntervalMs = 1000;
+    private const int AwayLeaveIdleMs = 1000;
+
+    // True after the player left through the notification; the game then ends the session as a quit.
+    internal bool LeftFromNotification => _leftFromNotification;
 
     internal NativeGns Native { get; private set; }
     internal ulong Self { get; private set; }
@@ -62,8 +88,10 @@ internal sealed class SteamMultiplayerSession : IDisposable
     // Waits for the previous session's goodbye to the host, so a quick retry starts clean.
     internal static Task WaitForCleanupAsync(CancellationToken cancellationToken) => _lastCleanup.WaitAsync(cancellationToken);
 
-    internal SteamMultiplayerSession(string accountName, string refreshToken)
+    // keepAliveService: MultiplayerKeepAliveSetting.Enabled, read by the caller on the game thread.
+    internal SteamMultiplayerSession(string accountName, string refreshToken, bool keepAliveService = true)
     {
+        _keepAliveService = keepAliveService;
         var loginId = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
         _connection = new SteamConnection(accountName, refreshToken, idleTimeoutMs: 120_000, loginId: loginId);
         // Before logon, so the presence Steam sends right after logon is kept.
@@ -144,38 +172,250 @@ internal sealed class SteamMultiplayerSession : IDisposable
     // Keeps the connection alive while the game is off screen (app in the background or phone
     // locked). Off screen Godot draws no frames, so the game stops calling Pump (SteamNetClient.
     // Update) and Steam signaling would stop moving. A timer pumps instead whenever the game has
-    // not pumped for a moment; game packets are not read here and wait in the connection until
-    // the game runs again. On Android a foreground service with a wake lock and a Wi-Fi lock keeps
-    // the process from being frozen and the CPU/Wi-Fi from sleeping (MultiplayerKeepAliveService).
+    // not pumped for a moment. It also reads what arrives into the away queues (only to alert the
+    // player; the game handles it all when it runs again). On Android a foreground service with a
+    // wake lock and a Wi-Fi lock keeps the process from being frozen and the CPU/Wi-Fi from
+    // sleeping (MultiplayerKeepAliveService).
+    //
+    // The game's own heartbeat (NetQualityTracker, 5 per second) is not answered while away, on
+    // purpose: in the game it only shows a "waiting for host" overlay or a bad-connection icon,
+    // and never disconnects anyone (checked in the decompiled game, Dec 7 2026). Faking it would
+    // hide from the friend that this player is away.
     private void StartBackgroundKeepAlive()
     {
         Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
+        try
+        {
+            _hostName = PlayerName(Host) ?? "";
+        }
+        catch (Exception)
+        {
+            _hostName = ""; // the notification then says "your friend"
+        }
         _backgroundPump = new Timer(_ => BackgroundPump(), null, BackgroundPumpIntervalMs, BackgroundPumpIntervalMs);
-        if (OperatingSystem.IsAndroid())
-            AndroidGodotAppBridge.SetMultiplayerKeepAlive(true, "Stays connected while the app is in the background");
-        PatchHelper.Log("[SteamMP] Background keep-alive on (foreground service, wake and Wi-Fi locks, background pump)");
+        PatchHelper.Log("[SteamMP] Background pump on");
+        SetKeepAliveService(_keepAliveService);
+    }
+
+    // The Android half: foreground service with notification (Leave button), wake/Wi-Fi locks,
+    // away alerts. Also called when the setting changes during a session.
+    internal void SetKeepAliveService(bool on)
+    {
+        _keepAliveService = on;
+        if (!OperatingSystem.IsAndroid() || _disposed || on == _serviceOn || _backgroundPump == null)
+            return;
+        _serviceOn = on;
+        if (on)
+        {
+            AndroidGodotAppBridge.SetMultiplayerKeepAlive(true, _hostName);
+            _leavePoll = new Timer(_ => PollLeaveRequest(), null, LeavePollIntervalMs, LeavePollIntervalMs);
+            PatchHelper.Log("[SteamMP] Background keep-alive on (foreground service, Wi-Fi lock, wake lock while the screen is off)");
+        }
+        else
+        {
+            Interlocked.Exchange(ref _leavePoll, null)?.Dispose();
+            AndroidGodotAppBridge.SetMultiplayerKeepAlive(false);
+            PatchHelper.Log("[SteamMP] Background keep-alive off");
+        }
     }
 
     private void BackgroundPump()
     {
         if (Environment.TickCount64 - Volatile.Read(ref _lastPumpTicks) < GameStoppedPumpingMs)
             return; // the game is running and pumping every frame
+        var notice = AwayNotice.None;
+        string lostReason = null;
         try
         {
             lock (_pumpLock)
             {
-                if (_disposed || !Alive)
+                // Checked again under the lock: the game may have pumped while this waited, and
+                // from then on only the game may read packets (or they could arrive out of order).
+                if (_disposed || _leftFromNotification
+                    || Environment.TickCount64 - Volatile.Read(ref _lastPumpTicks) < GameStoppedPumpingMs)
                     return;
-                PumpCore();
+                if (!Alive)
+                {
+                    if (!_awayLostNotified)
+                    {
+                        _awayLostNotified = true;
+                        notice = AwayNotice.Lost;
+                        lostReason = _lostReason ?? "The connection to Steam dropped.";
+                    }
+                }
+                else
+                {
+                    PumpCore();
+                    notice = CollectWhileAway(out lostReason);
+                }
             }
         }
         catch (Exception e)
         {
-            if (_backgroundPumpFailureLogged)
-                return;
-            _backgroundPumpFailureLogged = true;
-            PatchHelper.Log("[SteamMP] Background pump failed: " + e.Message);
+            if (!_backgroundPumpFailureLogged)
+            {
+                _backgroundPumpFailureLogged = true;
+                PatchHelper.Log("[SteamMP] Background pump failed: " + e.Message);
+            }
         }
+        if (notice != AwayNotice.None)
+            Notify(notice, lostReason);
+    }
+
+    private enum AwayNotice { None, Activity, Lost }
+
+    // Runs under _pumpLock while the game is away. Reads events and reliable packets into the away
+    // queues, and says whether the player should hear about them.
+    private AwayNotice CollectWhileAway(out string lostReason)
+    {
+        lostReason = null;
+        var notice = AwayNotice.None;
+        if (!_away)
+        {
+            _away = true;
+            PatchHelper.Log("[SteamMP] Game is away; the background pump is holding the connection");
+        }
+        while (Native.PollEvent() is { } state)
+        {
+            _awayEvents.Enqueue(state);
+            if ((state.State is NativeGns.StateClosedByPeer or NativeGns.StateProblemDetectedLocally) && !_awayLostNotified)
+            {
+                _awayLostNotified = true;
+                notice = AwayNotice.Lost;
+                lostReason = state.State == NativeGns.StateClosedByPeer
+                    ? "Your friend closed the connection."
+                    : "The connection to your friend dropped.";
+            }
+        }
+        if (notice == AwayNotice.Lost)
+            return notice;
+        try
+        {
+            for (var i = 0; i < 256 && Native.Receive() is { } packet; i++)
+            {
+                if ((packet.Flags & NativeGns.SendReliable) == 0)
+                    continue;
+                if (_awayPackets.Count >= MaxAwayPackets)
+                {
+                    Lose("Too much happened in the game while you were away.");
+                    return AwayNotice.None; // reported as Lost on the next pass
+                }
+                _awayPackets.Enqueue(packet);
+                _awayPacketCount++;
+                if (!_awayActivityNotified)
+                {
+                    _awayActivityNotified = true;
+                    notice = AwayNotice.Activity;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // The connection can no longer receive; its closing event follows and is queued above.
+        }
+        return notice;
+    }
+
+    // Bridge calls wait for a thread that can run them, so they are made outside _pumpLock and
+    // never block this timer's next pass.
+    private void Notify(AwayNotice notice, string lostReason)
+    {
+        if (!_serviceOn || !OperatingSystem.IsAndroid())
+            return;
+        PatchHelper.Log(notice == AwayNotice.Lost
+            ? "[SteamMP] Connection lost while away: " + lostReason
+            : "[SteamMP] Game messages arrived while away; alerting the player");
+        Task.Run(() =>
+        {
+            try
+            {
+                if (notice == AwayNotice.Lost)
+                {
+                    _serviceOn = false; // notifyLost stops the service itself
+                    AndroidGodotAppBridge.NotifyMultiplayerLost(lostReason);
+                }
+                else
+                {
+                    AndroidGodotAppBridge.NotifyMultiplayerFriendActivity();
+                }
+            }
+            catch (Exception e)
+            {
+                PatchHelper.Log("[SteamMP] Away alert failed: " + e.Message);
+            }
+        });
+    }
+
+    // The game reads the away queues before the connection itself, so order is kept.
+    internal (int State, int Reason, string Detail)? NextEvent()
+        => _awayEvents.TryDequeue(out var state) ? state : Native.PollEvent();
+
+    internal (byte[] Bytes, int Flags, int Channel)? NextPacket()
+        => _awayPackets.TryDequeue(out var packet) ? packet : Native.Receive();
+
+    // Game thread, first pump after being away: reset the alert state and remove the alert.
+    private void ReturnFromAway()
+    {
+        _away = false;
+        int count;
+        lock (_pumpLock)
+        {
+            count = _awayPacketCount;
+            _awayPacketCount = 0;
+            _awayActivityNotified = false;
+        }
+        PatchHelper.Log($"[SteamMP] Game is back; {count} game messages arrived while away");
+        if (_serviceOn && OperatingSystem.IsAndroid())
+        {
+            try
+            {
+                AndroidGodotAppBridge.ClearMultiplayerAlert();
+            }
+            catch (Exception e)
+            {
+                PatchHelper.Log("[SteamMP] Clearing the away alert failed: " + e.Message);
+            }
+        }
+    }
+
+    // Once a second: did the player tap Leave on the notification?
+    private void PollLeaveRequest()
+    {
+        if (!_serviceOn || _disposed || Interlocked.Exchange(ref _leavePollBusy, 1) == 1)
+            return;
+        try
+        {
+            if (AndroidGodotAppBridge.ConsumeMultiplayerLeaveRequest())
+                LeaveFromNotification();
+        }
+        catch (Exception e)
+        {
+            PatchHelper.Log("[SteamMP] Leave check failed: " + e.Message);
+        }
+        finally
+        {
+            Volatile.Write(ref _leavePollBusy, 0);
+        }
+    }
+
+    // While the game is away, closes the connection right here, so the friend sees the player
+    // leave at once instead of after a timeout. While the game runs, the game thread does it
+    // (SteamNetClient.Update sees LeftFromNotification) through the game's normal quit path.
+    private void LeaveFromNotification()
+    {
+        bool away;
+        lock (_pumpLock)
+        {
+            _leftFromNotification = true;
+            away = Environment.TickCount64 - Volatile.Read(ref _lastPumpTicks) >= AwayLeaveIdleMs;
+            if (away)
+                Lose("You left the game from the notification.");
+        }
+        PatchHelper.Log(away
+            ? "[SteamMP] Left from the notification while away; closing the connection now"
+            : "[SteamMP] Left from the notification; the game will close the connection");
+        if (away)
+            Dispose();
     }
 
     private void StopBackgroundKeepAlive()
@@ -184,8 +424,12 @@ internal sealed class SteamMultiplayerSession : IDisposable
         if (timer == null)
             return;
         timer.Dispose();
-        if (OperatingSystem.IsAndroid())
+        Interlocked.Exchange(ref _leavePoll, null)?.Dispose();
+        if (_serviceOn && OperatingSystem.IsAndroid())
+        {
+            _serviceOn = false;
             AndroidGodotAppBridge.SetMultiplayerKeepAlive(false);
+        }
         PatchHelper.Log("[SteamMP] Background keep-alive off");
     }
 
@@ -321,10 +565,13 @@ internal sealed class SteamMultiplayerSession : IDisposable
     // Moves signals both ways and lets the transport work. Called every frame once connected.
     internal void Pump()
     {
-        if (!Alive)
-            throw new IOException(_lostReason ?? "The Steam session ended.");
+        if (_away)
+            ReturnFromAway();
         lock (_pumpLock)
         {
+            // Inside the lock: a Leave from the notification closes the session from the timer.
+            if (!Alive)
+                throw new IOException(_lostReason ?? "The Steam session ended.");
             Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
             PumpCore();
         }

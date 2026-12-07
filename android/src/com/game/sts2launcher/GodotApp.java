@@ -1673,9 +1673,12 @@ public class GodotApp extends GodotActivity {
 
     // Called from C# (AndroidGodotAppBridge.SetMultiplayerKeepAlive) when a Steam multiplayer
     // connection opens / closes. See MultiplayerKeepAliveService.
-    public boolean startMultiplayerKeepAlive(String text) {
+    // friend: the host's Steam name, shown in the notification. Also makes the one-time battery /
+    // notification offer (MultiplayerBackgroundSetup).
+    public boolean startMultiplayerKeepAlive(String friend) {
         try {
-            return MultiplayerKeepAliveService.start(this, text);
+            MultiplayerBackgroundSetup.offerOnce(this);
+            return MultiplayerKeepAliveService.start(this, friend);
         } catch (Throwable t) {
             Log.w(TAG, "Multiplayer keep-alive start failed", t);
             return false;
@@ -1687,6 +1690,37 @@ public class GodotApp extends GodotActivity {
             MultiplayerKeepAliveService.stop(this);
         } catch (Throwable t) {
             Log.w(TAG, "Multiplayer keep-alive stop failed", t);
+        }
+    }
+
+    // The keep-alive notification's Leave button was tapped (true once per tap).
+    public boolean consumeMultiplayerLeaveRequest() {
+        return MultiplayerKeepAliveService.consumeLeaveRequest();
+    }
+
+    // While the player is away: the friend did something / the connection was lost.
+    public void notifyMultiplayerFriendActivity() {
+        try {
+            MultiplayerKeepAliveService.notifyFriendActivity(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "Multiplayer activity alert failed", t);
+        }
+    }
+
+    public void notifyMultiplayerLost(String reason) {
+        try {
+            MultiplayerKeepAliveService.notifyLost(this, reason);
+        } catch (Throwable t) {
+            Log.w(TAG, "Multiplayer lost alert failed", t);
+        }
+    }
+
+    // The player is back in the game: the away alert has done its job.
+    public void clearMultiplayerAlert() {
+        try {
+            MultiplayerKeepAliveService.clearAlert(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "Multiplayer alert clear failed", t);
         }
     }
 

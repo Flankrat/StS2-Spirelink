@@ -38,16 +38,19 @@ internal static partial class LauncherStartupStatus
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         safeArea.SetAnchorsPreset(Control.LayoutPreset.TopWide);
-        safeArea.OffsetLeft = margin;
+        // Keep the card clear of the navigation bar / camera cut-out on the side edges.
+        var (insetLeft, insetRight) = CalculateHorizontalSafeInsets(viewportSize);
+        var usableSize = new Vector2(Math.Max(1f, viewportSize.X - insetLeft - insetRight), viewportSize.Y);
+        safeArea.OffsetLeft = margin + insetLeft;
         safeArea.OffsetTop = margin;
-        safeArea.OffsetRight = -margin;
+        safeArea.OffsetRight = -(margin + insetRight);
         safeArea.OffsetBottom = margin
             + LauncherComponentTheme.ScaleInt(scale, AndroidPanelHeight);
         shell.AddChild(safeArea);
 
         var panel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(CalculateAndroidPanelWidth(viewportSize, margin), 0),
+            CustomMinimumSize = new Vector2(CalculateAndroidPanelWidth(usableSize, margin), 0),
             SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };

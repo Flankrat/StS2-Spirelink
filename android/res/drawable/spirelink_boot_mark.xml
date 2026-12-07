@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- StS2 Spirelink mark for Android's start-up splash and the boot transition: the spire
+     with the letters S and L, without the app icon's background plates.
+     Same shapes as ic_launcher.xml; keep the two in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="162"
+    android:viewportHeight="162">
+    <!-- Android masks a splash icon to the inner two-thirds, so the 108-unit drawing sits in
+         the middle of a 162-unit canvas. -->
+    <group android:translateX="27" android:translateY="27">
+
+        <!-- Spire, lit left face -->
+        <path
+            android:fillColor="#F2792B"
+            android:pathData="M54,9L48,30L52,34L42,57L47,61L34,91L28,98L80,98L74,91L61,61L66,57L56,34L60,30z" />
+
+        <!-- Spire, shaded right face -->
+        <path
+            android:fillColor="#B8451C"
+            android:pathData="M54,9L60,30L56,34L66,57L61,61L74,91L80,98L54,98z" />
+
+        <!-- Letter S, dark outline -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#14101F"
+            android:strokeWidth="15"
+            android:strokeLineJoin="miter"
+            android:strokeLineCap="square"
+            android:pathData="M46,48H24V65H46V82H24" />
+
+        <!-- Letter L, dark outline -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#14101F"
+            android:strokeWidth="15"
+            android:strokeLineJoin="miter"
+            android:strokeLineCap="square"
+            android:pathData="M62,48V82H84" />
+
+        <!-- Letter S -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFF1D6"
+            android:strokeWidth="8"
+            android:strokeLineJoin="miter"
+            android:strokeLineCap="square"
+            android:pathData="M46,48H24V65H46V82H24" />
+
+        <!-- Letter L -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFF1D6"
+            android:strokeWidth="8"
+            android:strokeLineJoin="miter"
+            android:strokeLineCap="square"
+            android:pathData="M62,48V82H84" />
+    </group>
+</vector>

@@ -4,6 +4,6 @@
 	<item
 		android:width="144dp"
 		android:height="144dp"
-		android:drawable="@drawable/godot_boot_mark"
+		android:drawable="@drawable/spirelink_boot_mark"
 		android:gravity="center" />
 </layer-list>

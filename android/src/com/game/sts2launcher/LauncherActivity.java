@@ -255,7 +255,7 @@ public class LauncherActivity extends Activity {
 		));
 
 		ImageView mark = new ImageView(this);
-		mark.setImageResource(R.drawable.godot_boot_mark);
+		mark.setImageResource(R.drawable.spirelink_boot_mark);
 		mark.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
 		int size = Math.round(
 			144 * getResources().getDisplayMetrics().density

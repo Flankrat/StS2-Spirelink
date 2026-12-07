@@ -78,7 +78,7 @@ final class AndroidBootIdentityView extends View {
 
 	AndroidBootIdentityView(Context context) {
 		super(context);
-		godotMark = requireDrawable(context, R.drawable.godot_boot_mark);
+		godotMark = requireDrawable(context, R.drawable.spirelink_boot_mark);
 		cyanLayer = requireDrawable(context, R.drawable.sts2_boot_mark_cyan);
 		orangeLayer = requireDrawable(context, R.drawable.sts2_boot_mark_orange);
 		resolvedMark = requireDrawable(context, R.drawable.sts2_boot_mark_full);

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<string name="sts2_boot_wordmark" translatable="false">StS2 LAUNCHER</string>
+	<!-- Name drawn under the mark in the start-up animation; scaled to fit the screen width. -->
+	<string name="sts2_boot_wordmark" translatable="false">StS2 SPIRELINK</string>
 </resources>

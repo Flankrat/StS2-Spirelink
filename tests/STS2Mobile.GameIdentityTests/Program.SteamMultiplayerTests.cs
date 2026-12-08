@@ -48,8 +48,20 @@ internal static partial class Program
         Equal(76561198012345678UL, id, "Parsed value");
         Equal(true, LanMultiplayerPatcher.TryParseSteamId("  76561198012345678 ", out _), "Spaces ignored");
         Equal(false, LanMultiplayerPatcher.TryParseSteamId("192.168.1.20", out _), "IP address");
-        Equal(false, LanMultiplayerPatcher.TryParseSteamId("12345", out _), "Too small");
         Equal(false, LanMultiplayerPatcher.TryParseSteamId("103582791429521408", out _), "A group (clan) id is not a player");
+
+        // Friend code (Steam's "Add a friend" number) = the 32-bit account id.
+        Equal(true, LanMultiplayerPatcher.TryParseSteamId("401416122", out id), "Friend code");
+        Equal(76561197960265728UL + 401416122UL, id, "Friend code becomes SteamID64");
+        Equal(true, LanMultiplayerPatcher.TryParseSteamId("[U:1:401416122]", out id), "SteamID3");
+        Equal(76561197960265728UL + 401416122UL, id, "SteamID3 value");
+        Equal(true, LanMultiplayerPatcher.TryParseSteamId("https://steamcommunity.com/profiles/76561198012345678/", out id), "Profile link");
+        Equal(76561198012345678UL, id, "Profile link value");
+        Equal(false, LanMultiplayerPatcher.TryParseSteamId("0", out _), "Account 0 is nobody");
+        Equal(false, LanMultiplayerPatcher.TryParseSteamId("99999999999", out _), "11 digits: neither a friend code nor a SteamID64");
+        Equal(false, LanMultiplayerPatcher.TryParseSteamId("https://steamcommunity.com/id/somename", out _), "Custom profile links can't be resolved");
+        Equal(true, LanMultiplayerPatcher.IsAllDigits("401416122"), "Digits only");
+        Equal(false, LanMultiplayerPatcher.IsAllDigits("192.168.1.20"), "An IP has dots");
     }
 
     // relay.cfg: a typo must fail loudly, because Valve's library silently drops all logins when

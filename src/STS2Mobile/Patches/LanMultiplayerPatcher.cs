@@ -86,6 +86,13 @@ internal static partial class LanMultiplayerPatcher
             // Stop LAN discovery when leaving the join screen.
             var closedMethod = joinScreenType.GetMethod("OnSubmenuClosed", BindingFlags.Public | BindingFlags.Instance);
             harmony.Patch(closedMethod, postfix: new HarmonyMethod(patcherType.GetMethod(nameof(JoinScreenClosedPostfix), BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)));
+            // The game's Refresh button reloads its own Steamworks friend list, which doesn't
+            // exist on Android; make it restart LAN discovery and the Steam friend list instead.
+            var refreshMethod = joinScreenType.GetMethod("RefreshButtonClicked", BindingFlags.NonPublic | BindingFlags.Instance);
+            if (refreshMethod != null)
+                harmony.Patch(refreshMethod, prefix: new HarmonyMethod(patcherType.GetMethod(nameof(RefreshButtonClickedPrefix), BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)));
+            else
+                PatchHelper.Log("Join screen RefreshButtonClicked not found; Refresh keeps the game's behaviour");
             PatchHostService(harmony, hostServiceType, patcherType);
             PatchPlayerNameStrategy(harmony, sts2Asm, patcherType);
             PatchHelper.Log("LAN multiplayer patches applied (6)");
@@ -149,6 +156,23 @@ internal static partial class LanMultiplayerPatcher
         catch (Exception ex)
         {
             PatchHelper.Log($"OnSubmenuOpenedPrefix error: {ex}");
+        }
+
+        return false;
+    }
+
+    // Refresh = list again (LAN and Steam). Skipped while a join is running so it can't
+    // clear the screen under it.
+    private static bool RefreshButtonClickedPrefix(object __instance)
+    {
+        try
+        {
+            if (!_joinInProgress)
+                OpenDiscovery(__instance);
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"RefreshButtonClickedPrefix error: {ex}");
         }
 
         return false;

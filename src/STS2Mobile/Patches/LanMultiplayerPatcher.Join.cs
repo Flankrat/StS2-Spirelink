@@ -18,6 +18,16 @@ internal static partial class LanMultiplayerPatcher
             JoinSteamHost(screen, steamHost);
             return;
         }
+        // Text that is meant as a Steam ID but isn't a valid one must not be tried as a LAN
+        // address: the game would spin on "Loading..." connecting to a host that isn't there.
+        if (IsAllDigits(raw) || raw.Contains("steamcommunity", StringComparison.OrdinalIgnoreCase)
+            || raw.StartsWith("[U:", StringComparison.OrdinalIgnoreCase))
+        {
+            SetSteamStatus(raw.Contains("/id/", StringComparison.OrdinalIgnoreCase)
+                ? "Custom profile links can't be used. Enter your friend's friend code instead (Steam > Add a friend)."
+                : "That isn't a valid Steam ID or friend code.");
+            return;
+        }
         var(ip, port) = ParseIpPort(raw);
         SaveLastIp(raw);
         JoinViaIp(screen, ip, port);
@@ -61,15 +71,47 @@ internal static partial class LanMultiplayerPatcher
         var joinButton = CreateJoinButton();
         var ipContainer = CreateIpContainer(ipEdit, joinButton);
         screen.AddChild(ipContainer);
-        screen.AddChild(CreateSteamStatus());
+        var status = CreateSteamStatus();
+        screen.AddChild(status);
         ConnectJoinActions(ipEdit, joinButton, onManualJoinPressed);
+        KeepClearOfRefreshButton(screen, ipContainer, status);
         return ipEdit;
+    }
+
+    // The game's Refresh button sits in the bottom area too and covered the status line. Put the
+    // status just above it and the address row just below it, and redo that whenever it moves.
+    private static void KeepClearOfRefreshButton(Node screen, Control ipContainer, Control status)
+    {
+        if (screen is not Control screenControl || screen.GetNodeOrNull("%RefreshButton") is not Control refresh)
+            return;
+        void Layout()
+        {
+            if (!GodotObject.IsInstanceValid(screenControl) || !GodotObject.IsInstanceValid(refresh)
+                || !GodotObject.IsInstanceValid(ipContainer) || !GodotObject.IsInstanceValid(status))
+                return;
+            var height = screenControl.Size.Y;
+            if (height <= 0 || !refresh.Visible)
+                return;
+            // Refresh's rectangle in the screen's own units (offsets are measured in those).
+            var toScreen = screenControl.GetGlobalTransform().AffineInverse();
+            var rect = refresh.GetGlobalRect();
+            var top = (toScreen * rect.Position).Y;
+            var bottom = (toScreen * rect.End).Y;
+            // Status: the line right above Refresh (offsets count up from the screen's bottom).
+            status.OffsetBottom = top - height - 4;
+            status.OffsetTop = status.OffsetBottom - 34;
+            // Address row: start below Refresh, but stay at least 60 tall.
+            ipContainer.OffsetTop = Math.Min(Math.Max(-100f, bottom - height + 6), -80f);
+        }
+        refresh.Connect(Control.SignalName.ItemRectChanged, Callable.From(Layout));
+        screenControl.Connect(Control.SignalName.Resized, Callable.From(Layout));
+        Callable.From(Layout).CallDeferred();
     }
 
     private static LineEdit CreateIpEdit()
     {
         var ipEdit = new LineEdit();
-        ipEdit.PlaceholderText = "LAN host IP, or a friend's Steam ID";
+        ipEdit.PlaceholderText = "LAN host IP, or a friend's Steam friend code";
         ipEdit.Text = LoadLastIp();
         ipEdit.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         ipEdit.AddThemeFontSizeOverride("font_size", EntryFontSize);

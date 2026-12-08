@@ -10,8 +10,8 @@ namespace STS2Mobile.Patches;
 // Steam friends on the join screen, next to LAN games.
 //
 // When the screen opens, the friends hosting a joinable StS2 lobby are listed with the game's own
-// friend buttons (labelled "Steam"). The address box also takes a friend's Steam ID (SteamID64)
-// for friends who don't show up. Joining goes through the game's own JoinGameAsync with
+// friend buttons (labelled "Steam"). The address box also takes a friend's friend code or Steam ID
+// (see TryParseSteamId) for friends who don't show up. Joining goes through the game's own JoinGameAsync with
 // Spirelink's Steam transport (SteamConnectionInitializer); the game handles the rest.
 internal static partial class LanMultiplayerPatcher
 {
@@ -19,9 +19,55 @@ internal static partial class LanMultiplayerPatcher
     private static readonly Dictionary<ulong, Node> SteamButtons = new();
     private static Label _steamStatus;
 
-    // A SteamID64 for an individual account: universe 1 (public), type 1 (individual).
+    // SteamID64 of a public individual account is this base plus the 32-bit account id.
+    private const ulong IndividualSteamIdBase = 0x0110000100000000UL; // 76561197960265728
+
+    // Turns what a player types into a friend's SteamID64. Accepted:
+    //   76561198012345678                      SteamID64
+    //   401416122                              friend code (Steam's "Add a friend" number = account id)
+    //   [U:1:401416122] / U:1:401416122         SteamID3
+    //   steamcommunity.com/profiles/7656...     profile link
     internal static bool TryParseSteamId(string text, out ulong steamId)
-        => ulong.TryParse(text?.Trim(), out steamId) && (steamId >> 56) == 1 && ((steamId >> 52) & 0xF) == 1;
+    {
+        steamId = 0;
+        var s = text?.Trim() ?? "";
+        // Profile link: keep only the number after /profiles/.
+        var profiles = s.IndexOf("/profiles/", StringComparison.OrdinalIgnoreCase);
+        if (profiles >= 0)
+            s = s.Substring(profiles + "/profiles/".Length).TrimEnd('/');
+        // SteamID3: [U:1:<account id>]
+        var id3 = s.Trim('[', ']');
+        if (id3.StartsWith("U:1:", StringComparison.OrdinalIgnoreCase))
+            return uint.TryParse(id3.Substring(4), out var account3) && FromAccountId(account3, out steamId);
+        if (s.Length == 0 || !IsAllDigits(s) || !ulong.TryParse(s, out var number))
+            return false;
+        // Up to 10 digits fits a 32-bit account id: that's a friend code.
+        if (number <= uint.MaxValue)
+            return FromAccountId((uint)number, out steamId);
+        // Otherwise it must be a SteamID64 of a public individual account
+        // (universe 1, type 1), not a group or game server.
+        if ((number >> 56) != 1 || ((number >> 52) & 0xF) != 1)
+            return false;
+        steamId = number;
+        return true;
+    }
+
+    private static bool FromAccountId(uint account, out ulong steamId)
+    {
+        steamId = account == 0 ? 0 : IndividualSteamIdBase | account;
+        return account != 0;
+    }
+
+    // True when the text is only digits (no dots), so it can't be a LAN address.
+    internal static bool IsAllDigits(string s)
+    {
+        foreach (var c in s)
+        {
+            if (c < '0' || c > '9')
+                return false;
+        }
+        return s.Length > 0;
+    }
 
     private static void OpenSteamLobbies(object screen, Control buttonContainer)
     {
@@ -55,7 +101,7 @@ internal static partial class LanMultiplayerPatcher
             PatchHelper.Log("[SteamMP] Friend lobby list failed: " + e.GetType().Name + ": " + e.Message);
             await GameThread.Switch();
             if (!cancellationToken.IsCancellationRequested)
-                SetSteamStatus(e is MultiplayerException known ? known.Message : "Steam did not answer. Close and reopen this screen to try again.");
+                SetSteamStatus(e is MultiplayerException known ? known.Message : "Steam did not answer. Tap Refresh to try again.");
             return;
         }
         await GameThread.Switch();
@@ -64,7 +110,7 @@ internal static partial class LanMultiplayerPatcher
         foreach (var room in rooms)
             AddSteamButton(screen, buttonContainer, room);
         SetSteamStatus(rooms.Length == 0
-            ? "No Steam friends are hosting right now. You can also enter a friend's Steam ID below."
+            ? "No Steam friends are hosting right now. You can also enter a friend's friend code below."
             : "");
         UpdateScreenContext();
     }

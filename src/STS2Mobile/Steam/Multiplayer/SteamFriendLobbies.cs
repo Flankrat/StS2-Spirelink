@@ -53,6 +53,7 @@ internal static class SteamFriendLobbies
             .GroupBy(x => x.LobbyId)
             .Select(g => g.First())
             .ToArray();
+        PatchHelper.Log($"[SteamMP] Friend list: {ids.Length} friends, {candidates.Length} advertising an StS2 lobby");
         var matchmaking = client.GetHandler<SteamMatchmaking>();
         using var throttle = new SemaphoreSlim(4);
         var rooms = await Task.WhenAll(candidates.Select(async candidate =>
@@ -75,9 +76,11 @@ internal static class SteamFriendLobbies
                 var name = friends.GetFriendPersonaName(new SteamID(owner))?.Replace('\n', ' ').Replace('\r', ' ');
                 return new SteamHostRoom(owner, candidate.LobbyId, string.IsNullOrWhiteSpace(name) ? owner.ToString() : name);
             }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            catch (Exception e) when (!cancellationToken.IsCancellationRequested)
             {
-                return null; // one unanswered lobby must not hide the others
+                // One unanswered lobby must not hide the others, but say why it's missing.
+                PatchHelper.Log($"[SteamMP] Lobby {candidate.LobbyId} from {candidate.FriendId} not checked: {e.GetType().Name}");
+                return null;
             }
             finally
             {

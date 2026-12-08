@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SteamKit2;
+using STS2Mobile.Patches;
 
 namespace STS2Mobile.Steam.Multiplayer;
 
@@ -61,9 +62,14 @@ internal static class SteamFriendLobbies
             {
                 var reply = await matchmaking.GetLobbyData(AppId, new SteamID(candidate.LobbyId))
                     .ToTask().WaitAsync(LobbyDataTimeout, cancellationToken);
-                var owner = reply.Lobby?.OwnerSteamID?.ConvertToUInt64() ?? 0;
-                if (reply.AppID != AppId || reply.Lobby?.SteamID.ConvertToUInt64() != candidate.LobbyId || !friendSet.Contains(owner))
+                var reported = reply.Lobby?.OwnerSteamID?.ConvertToUInt64() ?? 0;
+                // Match the owner to a friend by account, and use the friend's own id from here on.
+                var owner = friendSet.FirstOrDefault(f => SameAccount(f, reported));
+                if (reply.AppID != AppId || reply.Lobby?.SteamID.ConvertToUInt64() != candidate.LobbyId || owner == 0)
+                {
+                    PatchHelper.Log($"[SteamMP] Skipped lobby {candidate.LobbyId} from {candidate.FriendId}: app={reply.AppID} owner={reported}");
                     return null;
+                }
                 if (reply.Lobby.MaxMembers > 0 && reply.Lobby.NumMembers >= reply.Lobby.MaxMembers)
                     return null; // full
                 var name = friends.GetFriendPersonaName(new SteamID(owner))?.Replace('\n', ' ').Replace('\r', ' ');
@@ -138,7 +144,7 @@ internal static class SteamFriendLobbies
                 .ToTask().WaitAsync(LobbyDataTimeout, cancellationToken);
             return data.AppID == AppId
                 && data.Lobby?.SteamID.ConvertToUInt64() == lobbyId
-                && data.Lobby.OwnerSteamID?.ConvertToUInt64() == ownerId;
+                && SameAccount(data.Lobby.OwnerSteamID?.ConvertToUInt64() ?? 0, ownerId);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -168,9 +174,26 @@ internal static class SteamFriendLobbies
         var owner = lobby?.OwnerSteamID?.ConvertToUInt64() ?? 0;
         if (reply.AppID != AppId || lobby?.SteamID.ConvertToUInt64() != lobbyId || owner == 0)
             throw new InvalidDataException("Steam's lobby answer did not match the request.");
-        if (owner != expectedOwner)
+        if (!SameAccount(owner, expectedOwner))
+        {
+            // Raw ids in the log, so a real host change can be told apart from an id-format mix-up.
+            PatchHelper.Log($"[SteamMP] Lobby {lobbyId} owner {owner} (0x{owner:X16}) != expected {expectedOwner} (0x{expectedOwner:X16})");
             throw new MultiplayerException("lobby", "This lobby has a different host now. Pick the current host from the list.");
-        return owner;
+        }
+        // Always use the friend's own id from here on (the P2P connection is made to it).
+        return expectedOwner;
+    }
+
+    // Steam's lobby server can report an owner with other instance bits than the friends list
+    // uses (desktop instance 1 vs 0), so the same person can arrive as two different SteamID64
+    // numbers. Compare what identifies the person: an individual account with the same
+    // 32-bit account id.
+    internal static bool SameAccount(ulong a, ulong b)
+    {
+        if (a == b)
+            return a != 0;
+        static bool Individual(ulong id) => ((id >> 52) & 0xF) == 1 && (id >> 56) == 1;
+        return Individual(a) && Individual(b) && (uint)a == (uint)b && (uint)a != 0;
     }
 
     internal static async Task LeaveAsync(SteamClient client, ulong lobbyId)

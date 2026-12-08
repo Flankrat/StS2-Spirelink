@@ -62,6 +62,14 @@ internal static partial class Program
         Equal(false, LanMultiplayerPatcher.TryParseSteamId("https://steamcommunity.com/id/somename", out _), "Custom profile links can't be resolved");
         Equal(true, LanMultiplayerPatcher.IsAllDigits("401416122"), "Digits only");
         Equal(false, LanMultiplayerPatcher.IsAllDigits("192.168.1.20"), "An IP has dots");
+
+        // A lobby owner reported with other instance bits is still the same friend.
+        var friend = 76561198361681850UL;
+        Equal(true, SteamFriendLobbies.SameAccount(friend, friend), "Same id");
+        Equal(true, SteamFriendLobbies.SameAccount(friend, friend & ~(0xFFFFFUL << 32) | (1UL << 52) | (1UL << 56)), "Instance 0");
+        Equal(false, SteamFriendLobbies.SameAccount(friend, friend + 1), "Other account");
+        Equal(false, SteamFriendLobbies.SameAccount(0, 0), "Nobody");
+        Equal(false, SteamFriendLobbies.SameAccount(friend, 103582791429521408UL | (uint)friend), "A group with the same number is not the friend");
     }
 
     // relay.cfg: a typo must fail loudly, because Valve's library silently drops all logins when

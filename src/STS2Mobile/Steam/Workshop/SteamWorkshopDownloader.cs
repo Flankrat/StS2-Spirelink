@@ -390,10 +390,23 @@ internal sealed class SteamWorkshopDownloader : IDisposable
             );
 
         var activeDirectory = Path.Combine(_downloadsDirectory, publishedFileId);
-        if (TryMoveDirectory(fullDirectory, activeDirectory))
+        // A newer copy is already in place (the old one was left behind when its delete was
+        // interrupted): the backup is just leftover. Moving onto an existing folder throws, and
+        // that error used to stop every later Workshop sync.
+        if (!Directory.Exists(activeDirectory))
         {
-            Log($"Restored stale Workshop download backup for {publishedFileId}");
-            return;
+            try
+            {
+                if (TryMoveDirectory(fullDirectory, activeDirectory))
+                {
+                    Log($"Restored stale Workshop download backup for {publishedFileId}");
+                    return;
+                }
+            }
+            catch (IOException ex)
+            {
+                Log($"Could not restore Workshop download backup for {publishedFileId}: {ex.Message}");
+            }
         }
 
         DeleteDownloadDirectory(fullDirectory);

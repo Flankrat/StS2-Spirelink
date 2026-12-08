@@ -125,8 +125,17 @@ internal static class AndroidBridgeDispatcher
 
     internal static T Run<T>(Func<T> action)
     {
-        if (_executingOnFallback || !ShouldDispatch())
+        if (_executingOnFallback || !OperatingSystem.IsAndroid())
             return action();
+        if (!ShouldDispatch())
+        {
+            // On the main thread the call runs directly, but the fallback thread may be running
+            // queued calls right now (it takes over after the main thread went 1 s without
+            // pumping). Share its lock so the two never call into Java at the same time, as the
+            // comment on ExecutePending promises. Monitor is re-entrant, so nested calls are fine.
+            lock (ExecuteLock)
+                return action();
+        }
 
         var request = new BridgeRequest<T>(action);
         Requests.Enqueue(request);

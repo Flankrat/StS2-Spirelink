@@ -44,6 +44,9 @@ final class AndroidLauncherUpdater {
     }
 
     void check(boolean manual) {
+        // After destroy() the worker is shut down; a check queued just before onDestroy would
+        // otherwise throw RejectedExecutionException on the UI thread.
+        if (worker.isShutdown()) return;
         if (busy || (!manual && checked)) return;
         checked = true;
         busy = true;
@@ -86,6 +89,7 @@ final class AndroidLauncherUpdater {
     private File apkFile() { return new File(activity.getCacheDir(), "launcher-update.apk"); }
 
     private void download(LauncherAppRelease release) {
+        if (worker.isShutdown()) return; // destroyed: see check()
         cancelled = false;
         showProgress("Downloading " + release.version, true);
         worker.execute(() -> {

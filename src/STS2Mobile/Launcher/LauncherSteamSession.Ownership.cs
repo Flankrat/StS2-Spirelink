@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using STS2Mobile.Patches;
 using STS2Mobile.Steam;
@@ -35,7 +36,15 @@ internal sealed partial class LauncherSteamSession
 
     private SteamConnection UseConnection(SteamConnection connection)
     {
-        _connection = connection;
+        // A connection that gets replaced must be closed: left open it keeps the same account
+        // logged on (Steam then logs one of the two off mid-download), with its callback thread
+        // and idle timer running.
+        var previous = Interlocked.Exchange(ref _connection, connection);
+        if (previous != null && !ReferenceEquals(previous, connection))
+        {
+            PatchHelper.Log("[Launcher] Replaced an open Steam connection; closing the old one");
+            previous.Dispose();
+        }
         return connection;
     }
 

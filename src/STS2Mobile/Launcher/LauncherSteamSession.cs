@@ -11,6 +11,9 @@ internal sealed partial class LauncherSteamSession : IDisposable
     private TaskCompletionSource<string> _codeTcs;
     private SteamConnection _connection;
     private SteamAuth _auth;
+    // One "make sure we're connected" at a time: two depot operations starting together (e.g.
+    // Verify during an update check) each used to create and adopt their own connection.
+    private readonly System.Threading.SemaphoreSlim _ensureGate = new(1, 1);
     private volatile bool _awaitingCode;
 
     internal LauncherSteamSession(string dataDir, SteamCredentialStore credentialStore)
@@ -53,5 +56,18 @@ internal sealed partial class LauncherSteamSession : IDisposable
         ClearPendingCodeRequest();
         _auth?.Dispose();
         _auth = null;
+    }
+
+    // Cleanup at the end of one login attempt. If a newer attempt has started meanwhile (a manual
+    // login overlapping the credential-file handoff), _auth and the Steam Guard prompt are that
+    // newer attempt's: leave them alone and only dispose this attempt's own auth.
+    private void ResetAuthIfCurrent(SteamAuth auth)
+    {
+        if (ReferenceEquals(_auth, auth))
+        {
+            ResetAuth();
+            return;
+        }
+        auth?.Dispose();
     }
 }

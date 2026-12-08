@@ -58,6 +58,12 @@ internal static partial class LanMultiplayerPatcher
         return account != 0;
     }
 
+    // Names from other people (a Steam persona name, a LAN computer's name) go into the game's
+    // rich-text labels. "[lb]" is Godot's escape for "[", so tags such as [img], [url] or
+    // [/center] in a name show as text instead of changing the join list.
+    internal static string EscapeBbcode(string text)
+        => (text ?? "").Replace("[", "[lb]");
+
     // True when the text is only digits (no dots), so it can't be a LAN address.
     internal static bool IsAllDigits(string s)
     {
@@ -125,7 +131,7 @@ internal static partial class LanMultiplayerPatcher
             buttonContainer.AddChild(button);
             try
             {
-                button.GetNode("%Text").Set("text", $"[center]{room.Name}\nSteam[/center]");
+                button.GetNode("%Text").Set("text", $"[center]{EscapeBbcode(room.Name)}\nSteam[/center]");
             }
             catch (Exception ex)
             {

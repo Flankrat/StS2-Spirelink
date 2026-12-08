@@ -1318,6 +1318,10 @@ public class GodotApp extends GodotActivity {
 	}
 
 	private void startBackgroundPumpIfRequested() {
+		// A start queued just before onDestroy would otherwise keep ticking a torn-down engine.
+		if (isDestroyed() || "destroyed".equals(handoffActivityLifecycle)) {
+			return;
+		}
 		if (backgroundPumpTargetId == 0L || backgroundPumpActive) {
 			return;
 		}
@@ -1826,7 +1830,12 @@ public class GodotApp extends GodotActivity {
 			cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
 			byte[] plaintext = cipher.doFinal(ciphertext);
 			return new String(plaintext, "UTF-8");
-		} catch (javax.crypto.AEADBadTagException
+		} catch (javax.crypto.BadPaddingException // includes AEADBadTagException (wrong tag)
+				// A wrong IV length (InvalidAlgorithmParameter) or a cut-off file
+				// (IllegalBlockSize) can never decrypt either; as "temporary" the broken
+				// login file was kept and failed again on every launch.
+				| java.security.InvalidAlgorithmParameterException
+				| javax.crypto.IllegalBlockSizeException
 				| android.security.keystore.KeyPermanentlyInvalidatedException
 				| java.security.UnrecoverableKeyException
 				| IllegalArgumentException
@@ -3234,7 +3243,13 @@ public class GodotApp extends GodotActivity {
 		}
 	}
 
+	// Buffered bodies are small (API answers), so 5 minutes in all is generous. Without an
+	// overall limit a server dripping one byte just inside the read timeout kept a worker of
+	// the fixed HTTP pool busy forever; enough of them would stall every login and download.
+	private static final long MAX_BUFFERED_HTTP_BODY_MS = 5L * 60L * 1000L;
+
 	private byte[] readFullyLimited(InputStream in, int maxBytes) throws IOException {
+		long deadline = SystemClock.elapsedRealtime() + MAX_BUFFERED_HTTP_BODY_MS;
 		try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 			byte[] buffer = new byte[8192];
 			int total = 0;
@@ -3242,6 +3257,9 @@ public class GodotApp extends GodotActivity {
 			while ((read = in.read(buffer)) != -1) {
 				if (read > maxBytes - total) {
 					throw new IOException("HTTP response body exceeds buffered limit: " + maxBytes);
+				}
+				if (SystemClock.elapsedRealtime() > deadline) {
+					throw new IOException("HTTP response took longer than 5 minutes");
 				}
 				total += read;
 				out.write(buffer, 0, read);
@@ -3341,7 +3359,9 @@ public class GodotApp extends GodotActivity {
 	private static final long MAX_STREAMED_HTTP_BODY_MS = 30L * 60L * 1000L;
 
 	private static void copyHttpBodyBounded(InputStream in, OutputStream out, long contentLength) throws IOException {
-		long limit = contentLength >= 0 ? contentLength : MAX_STREAMED_HTTP_BODY_BYTES;
+		// The announced size is the server's word: never more than the overall cap, so a fake
+		// "Content-Length: 10^12" can't fill the phone's storage.
+		long limit = contentLength >= 0 ? Math.min(contentLength, MAX_STREAMED_HTTP_BODY_BYTES) : MAX_STREAMED_HTTP_BODY_BYTES;
 		long deadline = SystemClock.elapsedRealtime() + MAX_STREAMED_HTTP_BODY_MS;
 		byte[] buffer = new byte[65536];
 		long total = 0;

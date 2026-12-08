@@ -78,7 +78,7 @@ internal static partial class LanMultiplayerPatcher
                 try
                 {
                     var textNode = button.GetNode("%Text");
-                    textNode.Set("text", $"[center]{hostname}\n{ip}:{port}[/center]");
+                    textNode.Set("text", $"[center]{EscapeBbcode(hostname)}\n{ip}:{port}[/center]");
                 }
                 catch (Exception ex)
                 {
@@ -118,12 +118,16 @@ internal static partial class LanMultiplayerPatcher
                         var ip = ep.Address.ToString();
                         if (_localIps.Contains(ip))
                             continue;
-                        var hostname = parts[1];
-                        if (int.TryParse(parts[2], out int port))
+                        // Anyone on the network can send this: keep the name short, the port in
+                        // range ((ushort)port silently wrapped, so 70000 joined port 4464), and
+                        // the list bounded (fake beacons from many addresses added a button each).
+                        var hostname = parts[1].Length > MaxHostnameLength ? parts[1][..MaxHostnameLength] : parts[1];
+                        if (int.TryParse(parts[2], out int port) && port >= MinPort && port <= MaxPort)
                         {
                             lock (_lock)
                             {
-                                _hosts[ip] = (hostname, port, DateTime.UtcNow);
+                                if (_hosts.ContainsKey(ip) || _hosts.Count < MaxLanHosts)
+                                    _hosts[ip] = (hostname, port, DateTime.UtcNow);
                             }
                         }
                     }
@@ -278,6 +282,10 @@ internal static partial class LanMultiplayerPatcher
             _contextDirty = false;
         }
     }
+
+    // Limits for what LAN beacons can put on the join screen.
+    private const int MaxHostnameLength = 64;
+    private const int MaxLanHosts = 32;
 
     private static void StopHostBeacon()
     {

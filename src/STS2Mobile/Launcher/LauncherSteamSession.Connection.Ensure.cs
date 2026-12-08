@@ -9,13 +9,23 @@ internal sealed partial class LauncherSteamSession
 {
     internal async Task<string?> EnsureConnectedAsync()
     {
-        if (_connection != null)
-            return await EnsureExistingConnectionAsync(_connection);
+        // The second caller waits and then finds the connection the first one adopted.
+        await _ensureGate.WaitAsync();
+        try
+        {
+            var existing = _connection;
+            if (existing != null)
+                return await EnsureExistingConnectionAsync(existing);
 
-        if (!_credentialStore.TryCreateConnection(out var connection))
-            return "No saved credentials";
+            if (!_credentialStore.TryCreateConnection(out var connection))
+                return "No saved credentials";
 
-        return await AdoptSavedConnectionAfterAccessCheckAsync(connection);
+            return await AdoptSavedConnectionAfterAccessCheckAsync(connection);
+        }
+        finally
+        {
+            _ensureGate.Release();
+        }
     }
 
     private async Task<string?> EnsureExistingConnectionAsync(SteamConnection connection)

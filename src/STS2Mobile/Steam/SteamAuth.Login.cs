@@ -40,7 +40,9 @@ internal sealed partial class SteamAuth
         internal static Task<LoginCredentials> RunAsync(SteamAuth owner, string username, string password, string guardData) => new CredentialAuthRunner(owner, username, password, guardData).RunAsync();
         private async Task<LoginCredentials> RunAsync()
         {
-            Owner.Log($"Authenticating as '{Username}'...");
+            // No account name here: before a first sign-in succeeds nothing is saved, so report
+            // redaction would not know the name and it would leave the phone in plain text.
+            Owner.Log("Authenticating with Steam...");
             for (int attempt = 1; attempt <= CredentialAuthRetryCount; attempt++)
             {
                 try

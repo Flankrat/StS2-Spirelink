@@ -160,6 +160,7 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
         var files = new List<RemoteFile>();
         var filesWithHashes = 0;
         uint startIndex = 0;
+        uint? lastTotal = null; // Steam's total_files, when it sends one
 
         while (true)
         {
@@ -178,6 +179,8 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
                 cancellationToken
             ).ConfigureAwait(false);
 
+            if (result.ShouldSerializetotal_files())
+                lastTotal = result.total_files;
             if (result.files == null || result.files.Count == 0)
                 break;
 
@@ -210,9 +213,21 @@ internal sealed partial class SteamCloudTransport : ISaveRemote
             }
 
             startIndex += (uint)result.files.Count;
-            if (result.files.Count < PageSize)
+            // Steam says how many files there are in all; page until we have them, whatever
+            // size its pages turn out to be. Only without a total does a short page end it.
+            if (result.ShouldSerializetotal_files())
+            {
+                if (startIndex >= result.total_files)
+                    break;
+            }
+            else if (result.files.Count < PageSize)
                 break;
         }
+
+        // A listing that ended before Steam's own total is incomplete. Syncing on it would treat
+        // every missing file as deleted in the cloud and delete it on the phone, so stop here.
+        if (lastTotal is uint expected && startIndex < expected)
+            throw new IOException($"Steam Cloud listed {startIndex} of {expected} save files; try again.");
 
         PatchHelper.Log(
             $"[Cloud] Enumerated {files.Count} Steam save files ({filesWithHashes} content hashes)"

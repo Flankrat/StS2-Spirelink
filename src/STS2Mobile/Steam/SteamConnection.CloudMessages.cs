@@ -17,7 +17,7 @@ internal sealed partial class SteamConnection
         where TRequest : ProtoBuf.IExtensible, new()
         where TResult : ProtoBuf.IExtensible, new()
     {
-        EnsureConnected(cancellationToken);
+        await EnsureConnectedAsync(cancellationToken).ConfigureAwait(false);
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

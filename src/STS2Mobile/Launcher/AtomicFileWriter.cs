@@ -69,7 +69,7 @@ internal sealed class AtomicFileWriter
 
     // fsync on the directory (Linux/Android only; .NET has no API for it, and Windows commits
     // renames itself). Best effort: a failure here leaves the write as safe as it was before.
-    private static void SyncDirectory(string directory)
+    internal static void SyncDirectory(string directory)
     {
         if (OperatingSystem.IsWindows())
             return;

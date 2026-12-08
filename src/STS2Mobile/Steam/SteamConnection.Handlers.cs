@@ -78,7 +78,7 @@ internal sealed partial class SteamConnection
 
     private async Task<TResult> RunConnectedAsync<TResult>(Func<Task<TResult>> operation)
     {
-        EnsureConnected();
+        await EnsureConnectedAsync().ConfigureAwait(false);
 
         await _sendLock.WaitAsync().ConfigureAwait(false);
         try

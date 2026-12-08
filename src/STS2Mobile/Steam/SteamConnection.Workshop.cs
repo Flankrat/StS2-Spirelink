@@ -177,7 +177,7 @@ internal sealed partial class SteamConnection
         if (hcontent == 0)
             throw new ArgumentException("Workshop UGC content handle is missing", nameof(hcontent));
 
-        EnsureConnected();
+        await EnsureConnectedAsync().ConfigureAwait(false);
 
         await _sendLock.WaitAsync().ConfigureAwait(false);
         try
@@ -218,7 +218,7 @@ internal sealed partial class SteamConnection
     )
         where TBody : ProtoBuf.IExtensible, new()
     {
-        EnsureConnected();
+        await EnsureConnectedAsync().ConfigureAwait(false);
 
         await _sendLock.WaitAsync().ConfigureAwait(false);
         try

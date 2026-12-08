@@ -934,6 +934,11 @@ internal sealed class SaveSyncService
 
         var localChanged = !ManifestsEqual(local, state.LastLocalManifest);
         var remoteChanged = !ManifestsEqual(remote, state.LastRemoteManifest);
+        // The cloud suddenly holding nothing while the phone has saves is far more likely a
+        // Steam hiccup than the player deleting everything elsewhere. A silent pull would delete
+        // every local save, so ask instead.
+        if (remoteChanged && remote.IsEmpty && !local.IsEmpty)
+            return conflict;
         return (localChanged, remoteChanged) switch
         {
             (false, false) => new SyncDecision(SyncOutcome.NoChange, SyncPrompt.None),
@@ -1165,8 +1170,9 @@ internal sealed class SaveSyncService
     }
 
     // A local backup of the saves about to be replaced. A failed backup does not stop the
-    // sync (the sync itself is verified), but it is logged.
-    private void BackupBeforeReplacing(CapturedSaveSet local, string reason)
+    // sync (the sync itself is verified), but it is logged. It does stop a restore (see
+    // RestoreAsync). Returns false when the backup could not be written.
+    private bool BackupBeforeReplacing(CapturedSaveSet local, string reason)
     {
         try
         {
@@ -1175,10 +1181,12 @@ internal sealed class SaveSyncService
             PatchHelper.Log(name == null
                 ? "[Cloud] Local backup unchanged since the last one"
                 : $"[Cloud] Local backup taken: {name} ({files.Count} files)");
+            return true;
         }
         catch (Exception ex)
         {
             PatchHelper.Log($"[Cloud] Local backup failed: {ex.GetType().Name}: {ex.Message}");
+            return false;
         }
     }
 
@@ -1226,7 +1234,10 @@ internal sealed class SaveSyncService
                 files[canonical] = bytes;
             }
             var current = CaptureStableLocalSet(out _);
-            BackupBeforeReplacing(current, "before-restore");
+            // A restore is the player's own choice and the current saves have no other copy
+            // here: without the safety backup (storage full, say), don't overwrite them.
+            if (current.Files.Count > 0 && !BackupBeforeReplacing(current, "before-restore"))
+                return "Your current saves could not be backed up first (is the phone's storage full?), so nothing was restored.";
             foreach (var (path, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
                 _localStore.WriteFile(path, bytes);
             foreach (var path in current.Files.Keys)

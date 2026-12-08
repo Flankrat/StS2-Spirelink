@@ -1,10 +1,22 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace STS2Mobile.Steam;
 
 internal sealed partial class SteamConnection
 {
+    // EnsureConnected blocks (up to 30 s per attempt, plus backoff) and the launcher's requests
+    // start on the Godot main thread, so a connect there froze the whole screen. Already
+    // connected: return at once; otherwise do the blocking connect on a pool thread.
+    private Task EnsureConnectedAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_disposing && !_disposed && TryUseExistingConnection())
+            return Task.CompletedTask;
+        return Task.Run(() => EnsureConnected(cancellationToken), cancellationToken);
+    }
+
     private void EnsureConnected(
         CancellationToken cancellationToken = default
     )

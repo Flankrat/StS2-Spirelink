@@ -32,6 +32,9 @@ internal static class LauncherReportRedaction
             var app = rest.IndexOf("/Android/data/", StringComparison.Ordinal);
             return "[storage]" + (app >= 0 ? rest[app..] : "");
         });
+        // Older builds logged the typed name ("Authenticating as 'name'"); such logs may still be
+        // shared, and the name isn't the saved one when that sign-in failed.
+        text = Regex.Replace(text, @"(?i)\b(authenticating|signing in|logging in|logged in) as\s+'[^'\r\n]*'", "$1 as '[account]'");
         text = Regex.Replace(text, @"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "[email]");
         text = Regex.Replace(text, @"\b7656119\d{10}\b", "[Steam ID]");
         text = Regex.Replace(text, @"(?i)([A-Z]:[\\/]Users[\\/]|/home/|/Users/)[^\\/\s]+", "$1[user]");

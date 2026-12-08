@@ -33,7 +33,8 @@ internal sealed partial class LauncherSteamSession
         }
         catch (Exception ex)
         {
-            ResetAuth();
+            // This attempt's auth was already cleaned up in LoginWithCredentialsAsync; a plain
+            // ResetAuth here would tear down a newer attempt that started meanwhile.
             return SessionFailure("Login failed", ex);
         }
     }
@@ -57,7 +58,7 @@ internal sealed partial class LauncherSteamSession
         }
         finally
         {
-            ResetAuth();
+            ResetAuthIfCurrent(auth);
         }
     }
 

@@ -59,7 +59,14 @@ internal static class CancellableAtomicFile
             await writeStaging(stagingPath, cancellationToken)
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            // Saves go through here: put the new bytes on disk before the rename, and the rename
+            // itself after it. Without this a power cut shortly after an autosave could leave an
+            // empty or torn .save, which the next sync would then upload as "changed".
+            using (var staged = new FileStream(stagingPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                staged.Flush(flushToDisk: true);
             File.Move(stagingPath, destinationPath, overwrite);
+            if (!string.IsNullOrEmpty(parent))
+                STS2Mobile.Launcher.AtomicFileWriter.SyncDirectory(parent);
         }
         finally
         {

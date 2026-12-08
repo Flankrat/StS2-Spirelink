@@ -341,6 +341,17 @@ internal sealed class SteamWorkshopStager
         return entry;
     }
 
+    private static Dictionary<string, SteamWorkshopInstalledFile> ByPathIgnoringCase(IEnumerable<SteamWorkshopInstalledFile> files)
+    {
+        var result = new Dictionary<string, SteamWorkshopInstalledFile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+        {
+            if (!result.TryAdd(file.Path, file))
+                PatchHelper.Log($"[Workshop] Two files differ only in letter case; using the first: {file.Path}");
+        }
+        return result;
+    }
+
     private static void MergeRuntimeFiles(SteamWorkshopInstallation previous, string targetDirectory,
         IReadOnlyList<SteamWorkshopInstalledFile> publisherFiles)
     {
@@ -348,8 +359,10 @@ internal sealed class SteamWorkshopStager
             || !Directory.Exists(previous.Directory))
             return;
 
-        var oldPublisher = previous.Files.ToDictionary(file => file.Path, StringComparer.OrdinalIgnoreCase);
-        var newPublisher = publisherFiles.ToDictionary(file => file.Path, StringComparer.OrdinalIgnoreCase);
+        // Paths differing only in letter case (possible in a zip) made ToDictionary throw, so that
+        // mod could never update again; the first one of each such group is used instead.
+        var oldPublisher = ByPathIgnoringCase(previous.Files);
+        var newPublisher = ByPathIgnoringCase(publisherFiles);
         foreach (var live in SteamWorkshopPackageInventory.Capture(previous.Directory))
         {
             var wasPublished = oldPublisher.TryGetValue(live.Path, out var oldFile);

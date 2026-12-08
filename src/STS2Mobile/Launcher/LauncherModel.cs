@@ -101,8 +101,11 @@ internal partial class LauncherModel : IDisposable
                 return null; // a newer retry or reset took over
             if (repairRunning)
                 Interlocked.Increment(ref _downloadGeneration);
-            return StartSession();
         }
+        // Outside the lock: StartSession loads the saved login through blocking Android bridge
+        // calls, which run on the main thread. Holding _downloadSync meanwhile let the main
+        // thread block on the lock while the bridge waited for it (about a 1 s freeze each time).
+        return StartSession();
     }
 
     internal Task ResetGameFilesForRedownloadAsync(string branch)

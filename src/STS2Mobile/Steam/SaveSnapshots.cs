@@ -58,7 +58,7 @@ internal sealed class SaveSnapshots
             }
         }
         File.Move(temp, target, overwrite: true);
-        Prune();
+        Prune(name);
         return name;
     }
 
@@ -111,9 +111,13 @@ internal sealed class SaveSnapshots
         return files;
     }
 
-    private void Prune()
+    // Keeps the newest _keep backups, and always the one just taken: backups are ordered by the
+    // time in their name, so after the clock went back (or with backups dated in the future)
+    // the new one sorted as the oldest and was deleted at once, while the log said "taken".
+    private void Prune(string justTaken)
     {
-        foreach (var old in List().Skip(_keep))
+        var others = List().Where(s => s.Name != justTaken);
+        foreach (var old in others.Skip(Math.Max(0, _keep - 1)))
         {
             try
             {

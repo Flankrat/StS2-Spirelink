@@ -60,6 +60,9 @@ internal sealed class SteamMultiplayerSession : IDisposable
     private readonly ConcurrentQueue<(int State, int Reason, string Detail)> _awayEvents = new();
     private readonly ConcurrentQueue<(byte[] Bytes, int Flags, int Channel)> _awayPackets = new();
     private const int MaxAwayPackets = 50_000; // a reliable packet can't be dropped; past this, give up
+    // Also a byte limit: a packet can be up to 1 MB, so the count alone allowed ~50 GB.
+    private const long MaxAwayBytes = 64L * 1024 * 1024;
+    private long _awayBytes; // bytes waiting in _awayPackets (Interlocked: pump thread adds, game thread takes)
     private volatile bool _away;
     private int _awayPacketCount;
     private bool _awayActivityNotified;
@@ -312,11 +315,13 @@ internal sealed class SteamMultiplayerSession : IDisposable
             {
                 if ((packet.Flags & NativeGns.SendReliable) == 0)
                     continue;
-                if (_awayPackets.Count >= MaxAwayPackets)
+                var size = packet.Bytes?.Length ?? 0;
+                if (_awayPackets.Count >= MaxAwayPackets || Interlocked.Read(ref _awayBytes) + size > MaxAwayBytes)
                 {
                     Lose("Too much happened in the game while you were away.");
                     return AwayNotice.None; // reported as Lost on the next pass
                 }
+                Interlocked.Add(ref _awayBytes, size);
                 _awayPackets.Enqueue(packet);
                 _awayPacketCount++;
                 if (!_awayActivityNotified)
@@ -373,7 +378,12 @@ internal sealed class SteamMultiplayerSession : IDisposable
         => _awayEvents.TryDequeue(out var state) ? state : Native.PollEvent();
 
     internal (byte[] Bytes, int Flags, int Channel)? NextPacket()
-        => _awayPackets.TryDequeue(out var packet) ? packet : Native.Receive();
+    {
+        if (!_awayPackets.TryDequeue(out var packet))
+            return Native.Receive();
+        Interlocked.Add(ref _awayBytes, -(packet.Bytes?.Length ?? 0));
+        return packet;
+    }
 
     // Game thread, first pump after being away: reset the alert state and remove the alert.
     private void ReturnFromAway()
@@ -593,7 +603,13 @@ internal sealed class SteamMultiplayerSession : IDisposable
     internal void Pump()
     {
         if (_away)
+        {
+            // Mark the game as pumping first: otherwise the background timer, still seeing the
+            // old pump time, could flag the game away again right after the alert state was
+            // cleared and post a "new activity" alert during play.
+            Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
             ReturnFromAway();
+        }
         lock (_pumpLock)
         {
             // Inside the lock: a Leave from the notification closes the session from the timer.

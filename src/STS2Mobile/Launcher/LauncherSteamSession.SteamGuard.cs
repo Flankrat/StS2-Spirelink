@@ -21,6 +21,7 @@ internal sealed partial class LauncherSteamSession
     )
     {
         var codeTask = BeginSteamGuardCodeRequest(wasIncorrect, codeNeeded);
+        var ownRequest = _codeTcs;
 
         try
         {
@@ -28,7 +29,11 @@ internal sealed partial class LauncherSteamSession
         }
         finally
         {
-            EndSteamGuardCodeRequest();
+            // Only end our own prompt: a newer login's prompt may have replaced it.
+            if (ReferenceEquals(_codeTcs, ownRequest))
+                EndSteamGuardCodeRequest();
+            else
+                ownRequest?.TrySetCanceled();
         }
     }
 

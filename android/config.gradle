@@ -4,7 +4,9 @@ ext.versions = [
     // Also update:
     // - 'platform/android/export/export_plugin.cpp#DEFAULT_MIN_SDK_VERSION'
     // - 'platform/android/detect.py#get_min_target_api()'
-    minSdk             : 24,
+    // Spirelink: Android 10+. On Android 7-9 a notification tap could start a second launcher
+    // and game engine (getLaunchIntentForPackage doesn't match the running task there).
+    minSdk             : 29,
     // Also update 'platform/android/export/export_plugin.cpp#DEFAULT_TARGET_SDK_VERSION'
     targetSdk          : 35,
     buildTools         : '35.0.0',

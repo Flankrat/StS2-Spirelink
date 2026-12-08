@@ -7,7 +7,7 @@ Start by checking that you have the [latest launcher release](https://github.com
 - **Not compatible with your phone:** the published APK requires ARM64 (`arm64-v8a`).
 - **Update incompatible:** the APK and installed app have different package names or signing keys. Report the error rather than uninstalling to get around it.
 - **No certificates / invalid package:** download the APK again. The release includes a SHA-256 checksum if you want to check the file.
-- **Older SDK / Android version too old:** the APK requires Android 7.0 or later (API 24).
+- **Older SDK / Android version too old:** the APK requires Android 10 or later (API 29).
 - **Install permission needed:** allow installations from the browser, file manager, or launcher that opened the APK, then return to the installer.
 
 See [Getting started](getting-started.md) for the normal update steps.

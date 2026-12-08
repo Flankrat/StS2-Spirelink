@@ -10,7 +10,7 @@ Play your Steam copy of **Slay the Spire 2 on Android**. StS2 Spirelink handles 
 
 **[Releases](https://github.com/Flankrat/StS2-Spirelink/releases)** · **[Getting started](docs/getting-started.md)** · **[Report a problem](https://github.com/Flankrat/StS2-Spirelink/issues)**
 
-You need a Steam account that owns the game and an ARM64 device running Android 7 or later. The app does not include game files. This is an unofficial project, unaffiliated with Mega Crit, Valve, or Steam.
+You need a Steam account that owns the game and an ARM64 device running Android 10 or later. The app does not include game files. This is an unofficial project, unaffiliated with Mega Crit, Valve, or Steam.
 
 StS2 Spirelink installs as its own app (`com.flankrat.sts2spirelink`) and keeps its files in its own folders, so it can sit next to another StS2 launcher without touching that launcher's data.
 

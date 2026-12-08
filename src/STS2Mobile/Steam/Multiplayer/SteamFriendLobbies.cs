@@ -53,7 +53,14 @@ internal static class SteamFriendLobbies
             .GroupBy(x => x.LobbyId)
             .Select(g => g.First())
             .ToArray();
-        PatchHelper.Log($"[SteamMP] Friend list: {ids.Length} friends, {candidates.Length} advertising an StS2 lobby");
+        // Enough to tell later why a hosting friend was missing: Steam sent no presence in time
+        // (answered is low), the friend is in StS2 but with no lobby id (in-game line, lobby=0 or
+        // unknown), or a lobby was advertised and then dropped below (Skipped/not checked lines).
+        var (answered, inGame) = directory.Summarize(friendSet, AppId);
+        PatchHelper.Log($"[SteamMP] Friend list: {ids.Length} friends, presence from {answered}, "
+            + $"{inGame.Length} in StS2, {candidates.Length} advertising an StS2 lobby");
+        foreach (var line in inGame)
+            PatchHelper.Log("[SteamMP]   in StS2: " + line);
         var matchmaking = client.GetHandler<SteamMatchmaking>();
         using var throttle = new SemaphoreSlim(4);
         var rooms = await Task.WhenAll(candidates.Select(async candidate =>

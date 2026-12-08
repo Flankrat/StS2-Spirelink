@@ -22,6 +22,9 @@ internal sealed class FriendPresence(ulong friendId)
 
     internal DateTimeOffset? UpdatedAt { get; private set; }
 
+    // The game Steam last reported for this friend (null = not reported yet).
+    internal uint? AppId => _app;
+
     internal bool Apply(bool gameGroupSent, bool lobbyGroupSent, uint? appId, ulong? gameId, ulong? lobbyId)
     {
         uint? nextApp = appId ?? (gameId.HasValue ? (uint)(gameId.Value & 0xFFFFFF) : gameGroupSent ? 0u : null);
@@ -91,6 +94,26 @@ internal sealed class SteamFriendDirectory : ClientMsgHandler
     {
         lock (_gate)
             return _current.TryGetValue(friendId, out var presence) ? presence.Describe() : "no presence received";
+    }
+
+    // For the log: how many of these friends Steam has sent any presence for, and the state of
+    // each one Steam reports as playing the given game (lobby or not), e.g. "7656...: app=...; lobby=0".
+    internal (int Answered, string[] InGame) Summarize(IEnumerable<ulong> friendIds, uint appId)
+    {
+        lock (_gate)
+        {
+            var answered = 0;
+            var inGame = new List<string>();
+            foreach (var id in friendIds)
+            {
+                if (!_current.TryGetValue(id, out var presence))
+                    continue;
+                answered++;
+                if (presence.AppId == appId)
+                    inGame.Add(id + ": " + presence.Describe());
+            }
+            return (answered, inGame.ToArray());
+        }
     }
 
     internal FriendLobbyAnnouncement[] Announcements(TimeSpan maxAge)

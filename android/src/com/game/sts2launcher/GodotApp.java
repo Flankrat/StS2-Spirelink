@@ -197,6 +197,12 @@ public class GodotApp extends GodotActivity {
 		configureTempDirectory();
 		configureMonoForEmulator();
 		cleanupStaleHttpResponseFiles();
+		// Native mode: Godot loads GodotSharp's native image while it boots, before any C# check,
+		// so an image left by an older install of the app is removed here, before that.
+		Log.i(TAG, "Native image check: " + NativeImageGuard.removeIfFromOtherInstall(
+			getFilesDir(),
+			getApplicationInfo().nativeLibraryDir
+		));
 
 		recordStartupPhase("native splash setup", "Installing splash screen and edge-to-edge");
 		SplashScreen splashScreen = SplashScreen.installSplashScreen(this);

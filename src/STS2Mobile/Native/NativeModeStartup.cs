@@ -24,6 +24,33 @@ internal static class NativeModeStartup
             var files = new NativeModeFiles(dataDir);
             NativeLog.Write($"[Native] startup check: enabled={files.Enabled} image={files.ImageComplete} "
                 + $"captureRequest={File.Exists(files.CaptureRequest)}");
+            var publish = Path.GetDirectoryName(GameRuntimeSlot.FindActiveAndroidAssemblyPath(dataDir))!;
+
+            // A start from the "Unofficial" icon reaches this point before the launcher's image
+            // check (NativeImageActivation runs later, in the launch readiness check), so the
+            // image is checked here, before sts2 is loaded. Old baked game code must never run
+            // against a newer game: if the installed sts2 isn't the one the image was made
+            // from, its native copy is removed now, while nothing has loaded it.
+            if (files.ImageComplete && !files.ImageMatches(publish))
+                DropImageOfChangedGame(files, publish);
+
+            // The engine loads a native pair whenever both files exist, so GodotSharp is running
+            // from the image exactly when its pair is still there.
+            if (!files.ImageComplete
+                && File.Exists(files.ImageAssembly("GodotSharp"))
+                && File.Exists(files.ImageCode("GodotSharp")))
+            {
+                // Only GodotSharp's native copy is left; Godot loaded it while booting. Keep its
+                // compiled-in patches from being applied a second time. sts2 runs on JIT, and the
+                // launcher removes the rest of the image and asks the next start to capture
+                // (this one can't: GodotSharp's patches are compiled in, not applied).
+                var godotSharp = files.ImageManifest("GodotSharp");
+                if (File.Exists(godotSharp))
+                    NativeImagePatches.EnableBakedSkip(new[] { NativeImageManifest.Read(godotSharp) }, NativeLog.Write);
+                NativeLog.Write("[Native] the game changed since the native image was built; this start runs the game on JIT, and the image is rebuilt over the next starts.");
+                return;
+            }
+
             if (files.ImageComplete)
             {
                 // Load the assemblies now, by name (the engine's load hook picks the native copy
@@ -39,9 +66,13 @@ internal static class NativeModeStartup
                 }
             }
 
-            if (File.Exists(files.CaptureRequest))
+            // Capture when asked to, and also whenever native mode is on with no image and no
+            // finished capture for these assemblies: on an icon start the launcher's request
+            // would only be written after this point, so waiting for it would waste a start.
+            var captureWanted = File.Exists(files.CaptureRequest)
+                || (files.Enabled && !files.ImageComplete && !files.CaptureMatches(publish));
+            if (captureWanted)
             {
-                var publish = Path.GetDirectoryName(GameRuntimeSlot.FindActiveAndroidAssemblyPath(dataDir))!;
                 NativeImagePatches.StartCapture(publish, NativeModeFiles.Assemblies, NativeLog.Write);
                 _capturing = true;
                 NativeLog.Write($"[Native] capturing patches into copies of {string.Join(", ", NativeModeFiles.Assemblies)} from {publish}");
@@ -81,6 +112,22 @@ internal static class NativeModeStartup
         {
             NativeLog.Write($"[Native] could not start the native image build: {ex.Message}");
         }
+    }
+
+    // The image doesn't match this build or this game. If sts2 itself changed (a game update),
+    // remove sts2's native copy so the engine loads the installed sts2 instead. A Spirelink-only
+    // change keeps the image for this start: baked code calls the patch methods by name, so it
+    // already runs their new code (and Java removes images from older app installs before boot).
+    private static void DropImageOfChangedGame(NativeModeFiles files, string publish)
+    {
+        var manifest = NativeImageManifest.Read(files.ImageManifest("sts2"));
+        var installed = NativeModeFiles.ReadMvid(Path.Combine(publish, "sts2.dll"));
+        if (string.Equals(manifest.SourceMvid, installed, StringComparison.OrdinalIgnoreCase))
+            return;
+        File.Delete(files.ImageAssembly("sts2"));
+        File.Delete(files.ImageCode("sts2"));
+        File.Delete(files.ImageManifest("sts2"));
+        NativeLog.Write("[Native] the installed game is newer than the native image; not loading the image's copy of sts2.");
     }
 
     private static void TryWrite(string path, string text)

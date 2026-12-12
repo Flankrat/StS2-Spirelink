@@ -124,6 +124,10 @@ internal static class NativeImageBuilder
             File.Move(Path.Combine(work, name + ".dll"), Path.Combine(staging, name + ".dll"));
             File.Copy(files.CaptureManifest(name), Path.Combine(staging, name + ".json"));
         }
+        // Which install of the app made this image: Android gives every install or update a new
+        // native library folder. Java removes an image with another folder before Godot boots
+        // (NativeImageGuard), since Godot loads GodotSharp's image before any C# check runs.
+        File.WriteAllText(Path.Combine(staging, NativeModeFiles.AppStampFile), RuntimeLibraryDirectory());
         files.RemoveImage();
         Directory.Move(staging, files.Image);
         Directory.Delete(work, recursive: true);

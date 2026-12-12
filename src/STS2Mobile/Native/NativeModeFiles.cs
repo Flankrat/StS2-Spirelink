@@ -21,6 +21,8 @@ internal sealed class NativeModeFiles
 {
     // The assemblies compiled to native code. Both are loaded from the app's assembly folder.
     internal static readonly IReadOnlyList<string> Assemblies = new[] { "sts2", "GodotSharp" };
+    // aot/app.stamp: the app's native library folder when the image was built (see NativeImageGuard.java).
+    internal const string AppStampFile = "app.stamp";
 
     internal NativeModeFiles(string dataDir)
     {

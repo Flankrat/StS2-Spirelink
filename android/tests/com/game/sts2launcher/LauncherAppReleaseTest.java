@@ -170,4 +170,58 @@ public final class LauncherAppReleaseTest {
         oversized.getJSONArray("assets").getJSONObject(1).put("size", LauncherAppRelease.MAX_METADATA_BYTES + 1);
         assertThrows(IOException.class, () -> parse(oversized, 429000));
     }
+
+    // ---- Release list (/releases), with pre-releases for pre-release builds ----
+
+    private LauncherAppRelease parseList(JSONArray releases, long installedCode, boolean prereleases) throws Exception {
+        return LauncherAppRelease.parseList(releases.toString(), PACKAGE, installedCode, prereleases,
+            new String[]{"arm64-v8a"}, url -> {
+                byte[] body = metadataBodies.get(url);
+                if (body == null) throw new IOException("Metadata unavailable.");
+                return body;
+            });
+    }
+
+    // Newest first, like GitHub: a pre-release (431) above the last stable release (430).
+    private JSONArray preAboveStable() throws Exception {
+        JSONObject pre = release(new JSONArray().put(asset("arm64-v8a", "0.2.431-dev1")), 431000, "0.2.431-dev1")
+            .put("prerelease", true);
+        JSONObject stable = release(new JSONArray().put(asset("arm64-v8a", "0.2.430")), 430000, "0.2.430");
+        return new JSONArray().put(pre).put(stable);
+    }
+
+    @Test public void preReleaseBuildsAreOfferedTheNewestPreRelease() throws Exception {
+        LauncherAppRelease update = parseList(preAboveStable(), 429000, true);
+        assertEquals(431000, update.versionCode);
+        assertTrue(update.prerelease);
+    }
+
+    @Test public void stableBuildsSkipPreReleases() throws Exception {
+        LauncherAppRelease update = parseList(preAboveStable(), 429000, false);
+        assertEquals(430000, update.versionCode);
+        assertFalse(update.prerelease);
+        // Already on the stable one: nothing, even though a newer pre-release exists.
+        assertNull(parseList(preAboveStable(), 430000, false));
+    }
+
+    @Test public void draftsInTheListAreSkipped() throws Exception {
+        JSONArray releases = preAboveStable();
+        releases.getJSONObject(0).put("draft", true);
+        assertEquals(430000, parseList(releases, 429000, true).versionCode);
+    }
+
+    @Test public void listChecksStillApply() throws Exception {
+        JSONArray releases = preAboveStable();
+        // The newest eligible release has no checksum: an error, not a silent fall back.
+        releases.getJSONObject(0).getJSONArray("assets").getJSONObject(0).remove("digest");
+        assertThrows(IOException.class, () -> parseList(releases, 429000, true));
+        assertNull(parseList(new JSONArray(), 429000, true));
+        assertThrows(IOException.class, () -> parseList(preAboveStable(), 0, true));
+    }
+
+    @Test public void onlyPreReleaseVersionNamesWantPreReleases() {
+        assertTrue(LauncherAppRelease.wantsPrereleases("0.1.0-dev62-native22"));
+        assertFalse(LauncherAppRelease.wantsPrereleases("0.2.0"));
+        assertFalse(LauncherAppRelease.wantsPrereleases(null));
+    }
 }

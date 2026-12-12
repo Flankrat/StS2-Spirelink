@@ -1425,7 +1425,11 @@ public class GodotApp extends GodotActivity {
 
 	public void notifyLauncherFirstFrameReady() {
 		runOnUiThread(() -> {
-			if (launcherUpdater != null) launcherUpdater.check(false);
+			// Created here too: when this callback came before notifyLauncherUiActive, the
+			// updater didn't exist yet and the automatic update check was skipped for that start.
+			// A result that arrives before the launcher is active waits for it (updater.deliver).
+			if (launcherUpdater == null) launcherUpdater = new AndroidLauncherUpdater(this);
+			launcherUpdater.check(false);
 		});
 		if (bootTransitionController != null) {
 			bootTransitionController.notifyLauncherReady();

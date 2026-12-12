@@ -15,9 +15,42 @@ final class LauncherAppRelease {
     interface MetadataSource { byte[] read(String url) throws Exception; }
     final String version, url, sha256;
     final long size, versionCode;
+    /** Published on GitHub as a pre-release (only offered to installed pre-release builds). */
+    boolean prerelease;
 
     private LauncherAppRelease(String version, long versionCode, String url, String sha256, long size) {
         this.version = version; this.versionCode = versionCode; this.url = url; this.sha256 = sha256; this.size = size;
+    }
+
+    /**
+     * Pre-releases are offered only to builds that are pre-releases themselves: a version name
+     * with a "-" suffix, like semantic versioning's 0.1.0-dev62 (every build so far). A stable
+     * build only gets stable releases, so nobody on a stable build is moved to a test build.
+     */
+    static boolean wantsPrereleases(String installedVersionName) {
+        return installedVersionName != null && installedVersionName.contains("-");
+    }
+
+    /**
+     * Picks the update from GitHub's release list (/releases, newest first): the newest release
+     * that isn't a draft, and isn't a pre-release unless includePrereleases. That one release then
+     * goes through every check of {@link #parse}. /releases/latest can't be used for this: it
+     * never returns pre-releases, and while every release is one it answers 404.
+     */
+    static LauncherAppRelease parseList(String json, String installedPackage, long installedVersionCode,
+            boolean includePrereleases, String[] abis, MetadataSource metadataSource) throws Exception {
+        if (installedVersionCode <= 0) throw new IOException("The installed launcher build number is invalid.");
+        JSONArray releases = new JSONArray(json);
+        for (int i = 0; i < releases.length(); i++) {
+            JSONObject release = releases.getJSONObject(i);
+            if (release.optBoolean("draft")) continue;
+            boolean prerelease = release.optBoolean("prerelease");
+            if (prerelease && !includePrereleases) continue;
+            LauncherAppRelease update = parse(release, installedPackage, installedVersionCode, abis, metadataSource);
+            if (update != null) update.prerelease = prerelease;
+            return update;
+        }
+        return null;
     }
 
     static LauncherAppRelease parse(String json, String installedPackage, long installedVersionCode,
@@ -25,6 +58,12 @@ final class LauncherAppRelease {
         if (installedVersionCode <= 0) throw new IOException("The installed launcher build number is invalid.");
         JSONObject release = new JSONObject(json);
         if (release.optBoolean("draft") || release.optBoolean("prerelease")) return null;
+        return parse(release, installedPackage, installedVersionCode, abis, metadataSource);
+    }
+
+    // One release's assets: everything below is checked the same way for stable and pre-releases.
+    private static LauncherAppRelease parse(JSONObject release, String installedPackage, long installedVersionCode,
+            String[] abis, MetadataSource metadataSource) throws Exception {
         JSONArray assets = release.getJSONArray("assets");
         for (String abi : abis) {
             JSONObject match = null;

@@ -26,7 +26,10 @@ import java.util.concurrent.Executors;
 
 /** Owns one foreground, consent-based APK update; never uninstalls or touches game data. */
 final class AndroidLauncherUpdater {
-    private static final String API = "https://api.github.com/repos/Flankrat/StS2-Spirelink/releases/latest";
+    // The release list (newest first), not /releases/latest: that one never includes pre-releases
+    // and answered 404 while every Spirelink release was a pre-release. LauncherAppRelease.parseList
+    // picks the newest release this build may take.
+    private static final String API = "https://api.github.com/repos/Flankrat/StS2-Spirelink/releases?per_page=10";
     private final Activity activity;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean busy, checked, foreground, launcherActive;
@@ -58,8 +61,13 @@ final class AndroidLauncherUpdater {
                 String json = new String(read(API, 2 * 1024 * 1024), StandardCharsets.UTF_8);
                 PackageInfo installedInfo = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
                 String installed = installedInfo.versionName;
-                LauncherAppRelease release = LauncherAppRelease.parse(json, activity.getPackageName(), versionCode(installedInfo),
+                // A pre-release build (version with a "-" suffix) is offered pre-releases too.
+                LauncherAppRelease release = LauncherAppRelease.parseList(json, activity.getPackageName(), versionCode(installedInfo),
+                    LauncherAppRelease.wantsPrereleases(installed),
                     Build.SUPPORTED_ABIS, url -> read(url, LauncherAppRelease.MAX_METADATA_BYTES));
+                android.util.Log.i("STS2Mobile", release == null
+                    ? "Launcher update check: up to date (" + installed + ")"
+                    : "Launcher update check: " + release.version + (release.prerelease ? " (pre-release)" : "") + " available");
                 deliver(() -> {
                     dismiss();
                     if (cancelled) { busy = false; return; }
@@ -70,6 +78,7 @@ final class AndroidLauncherUpdater {
                         dialog = new AlertDialog.Builder(activity)
                             .setTitle("Launcher update available")
                             .setMessage("Installed: " + installed + "\nAvailable: " + release.version
+                                + (release.prerelease ? " (pre-release)" : "")
                                 + String.format(java.util.Locale.ROOT, "\nDownload: %.1f MB", release.size / 1048576.0)
                                 + "\n\nDownload and install this update? Your saves, settings, and downloaded game files stay in place.")
                             .setPositiveButton("Update", (d, which) -> download(release))

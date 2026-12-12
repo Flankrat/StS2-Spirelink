@@ -2122,10 +2122,32 @@ public class GodotApp extends GodotActivity {
 		return true;
 	}
 
+	// Set from C# while a card is selected in combat (TouchInputPatches); Back then cancels the
+	// card instead of closing the app. backCancelRequested is taken by C# once per frame.
+	private volatile boolean cardSelectionActive;
+	private volatile boolean backCancelRequested;
+
+	public void setCardSelectionActive(boolean active) {
+		cardSelectionActive = active;
+		if (!active) {
+			backCancelRequested = false;
+		}
+	}
+
+	public boolean consumeBackCancelRequest() {
+		boolean requested = backCancelRequested;
+		backCancelRequested = false;
+		return requested;
+	}
+
 	@Override
 	public void onBackPressed() {
 		if (isSteamLoginCredentialPanelVisible()) {
 			dismissSteamLoginCredentialPanelFromBack();
+			return;
+		}
+		if (cardSelectionActive) {
+			backCancelRequested = true;
 			return;
 		}
 		if (shouldHoldBackPress()) {
@@ -2144,6 +2166,16 @@ public class GodotApp extends GodotActivity {
 				&& event.getAction() == KeyEvent.ACTION_UP
 				&& isSteamLoginCredentialPanelVisible()) {
 			dismissSteamLoginCredentialPanelFromBack();
+			return true;
+		}
+
+		// A card is selected in combat: Back puts it back in the hand (C# polls the request)
+		// instead of starting "press back again to close". Down and up are both consumed.
+		if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && cardSelectionActive
+				&& !isSteamLoginCredentialPanelVisible()) {
+			if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+				backCancelRequested = true;
+			}
 			return true;
 		}
 

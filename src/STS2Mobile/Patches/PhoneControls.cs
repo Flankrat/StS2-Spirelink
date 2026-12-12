@@ -27,12 +27,18 @@ internal sealed partial class PhoneControls : CanvasLayer
 
     private static PhoneControls _current;
     private static bool _loaded;
-    private static bool _rightClickButton = true;
+    // Off by default since dev56: touch now cancels a card by itself (TouchInputPatches, the
+    // Cancel button below, Android Back). Saved under a new key so the old "on" doesn't carry over.
+    private static bool _rightClickButton = false;
     private static bool _reactionButton = true;
     private static int _effectsPercent = 100;
     private static int _fontPercent = 100;
 
     private Button _rightClick;
+    // Shown only while a card is selected; puts it back in the hand.
+    private Button _cancelCard;
+    // What GodotApp was last told (Android Back cancels the card while this is true).
+    private bool _cardSelectionSent;
     private Button _reaction;
     private HBoxContainer _reactionRow;
     private Control _catcher;
@@ -63,7 +69,7 @@ internal sealed partial class PhoneControls : CanvasLayer
                     continue;
                 var key = parts[0].Trim();
                 var value = parts[1].Trim();
-                if (key == "right_click_button")
+                if (key == "right_click_button_v2")
                     _rightClickButton = value == "1";
                 else if (key == "reaction_button")
                     _reactionButton = value == "1";
@@ -84,7 +90,7 @@ internal sealed partial class PhoneControls : CanvasLayer
         try
         {
             File.WriteAllText(SettingsPath,
-                $"right_click_button={(_rightClickButton ? 1 : 0)}\nreaction_button={(_reactionButton ? 1 : 0)}\neffects_percent={_effectsPercent}\nfont_percent={_fontPercent}\n");
+                $"right_click_button_v2={(_rightClickButton ? 1 : 0)}\nreaction_button={(_reactionButton ? 1 : 0)}\neffects_percent={_effectsPercent}\nfont_percent={_fontPercent}\n");
         }
         catch (Exception e)
         {
@@ -159,7 +165,12 @@ internal sealed partial class PhoneControls : CanvasLayer
         _reaction.Pressed += ToggleReactionRow;
         _reactionRow = new HBoxContainer { Visible = false };
         _reactionRow.AddThemeConstantOverride("separation", 8);
+        _cancelCard = RoundButton("✕  Cancel", "Put the selected card back in your hand");
+        _cancelCard.CustomMinimumSize = new Vector2(220, 72);
+        _cancelCard.Visible = false;
+        _cancelCard.Pressed += () => TouchInputPatches.CancelCurrent("Cancel button");
         AddChild(_rightClick);
+        AddChild(_cancelCard);
         AddChild(_reaction);
         AddChild(_reactionRow);
         GetTree().NodeAdded += OnNodeAdded;
@@ -211,6 +222,8 @@ internal sealed partial class PhoneControls : CanvasLayer
         _rightClick.Position = new Vector2(16, size.Y * 0.30f);
         _reaction.Position = new Vector2(16, size.Y * 0.30f + 88);
         _reactionRow.Position = new Vector2(100, size.Y * 0.30f + 88);
+        // Centred over the hand, inside the area where a tap also cancels the card.
+        _cancelCard.Position = new Vector2((size.X - _cancelCard.CustomMinimumSize.X) / 2, size.Y * 0.86f);
     }
 
     private void Refresh()
@@ -231,11 +244,36 @@ internal sealed partial class PhoneControls : CanvasLayer
     // The reaction button follows whether a multiplayer run is active (checked twice a second).
     private void OnFrame()
     {
+        UpdateCardSelection();
         var now = Time.GetTicksUsec();
         if (now - _lastPollUsec < 500_000)
             return;
         _lastPollUsec = now;
         UpdateReactionVisibility();
+    }
+
+    // Every frame: the Cancel button follows whether a card is selected, GodotApp is told (so
+    // Back cancels the card instead of offering to close the app), and a Back press is acted on.
+    private void UpdateCardSelection()
+    {
+        try
+        {
+            var active = TouchInputPatches.Current != null;
+            _cancelCard.Visible = active;
+            if (!OperatingSystem.IsAndroid())
+                return;
+            if (active != _cardSelectionSent)
+            {
+                _cardSelectionSent = active;
+                AndroidGodotAppBridge.SetCardSelectionActive(active);
+            }
+            if (active && AndroidGodotAppBridge.ConsumeBackCancelRequest())
+                TouchInputPatches.CancelCurrent("Android Back");
+        }
+        catch (Exception e)
+        {
+            PatchHelper.Log("[Controls] Card selection update failed: " + e.GetType().Name);
+        }
     }
 
     private void UpdateReactionVisibility()

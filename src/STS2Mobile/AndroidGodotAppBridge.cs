@@ -42,6 +42,15 @@ internal static class AndroidGodotAppBridge
     // removal once the player is back.
     internal static void NotifyMultiplayerFriendActivity() => CallVoid("notifyMultiplayerFriendActivity");
 
+    // While a card is selected in combat, Android Back cancels it (GodotApp.setCardSelectionActive);
+    // the press is collected with ConsumeBackCancelRequest.
+    internal static void SetCardSelectionActive(bool active) => CallVoid("setCardSelectionActive", active);
+
+    internal static bool ConsumeBackCancelRequest()
+        => AndroidBridgeDispatcher.Run(
+            () => (bool)(GetInstanceOnCurrentThread()?.Call("consumeBackCancelRequest") ?? false)
+        );
+
     internal static void NotifyMultiplayerLost(string reason) => CallVoid("notifyMultiplayerLost", reason ?? "");
 
     internal static void ClearMultiplayerAlert() => CallVoid("clearMultiplayerAlert");

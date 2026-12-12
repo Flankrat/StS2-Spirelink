@@ -23,7 +23,9 @@ internal static class TouchInputPatches
     // Bottom part of the screen that counts as "the hand" (the game's play zone starts at 75%).
     internal const float HandZoneFraction = 0.80f;
     // How far above the finger the selected card is drawn, as a part of the screen height.
-    private const float CardAboveFingerFraction = 0.14f;
+    // Same as StS1's mobile port: it holds the dragged card 270 of its 1080 layout units
+    // (a quarter of the screen) above the touch point.
+    private const float CardAboveFingerFraction = 0.25f;
 
     private static readonly AccessTools.FieldRef<NMouseCardPlay, bool> HasLeftCancelZone =
         AccessTools.FieldRefAccess<NMouseCardPlay, bool>("_hasLeftCardCancelZoneOnce");

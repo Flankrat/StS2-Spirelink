@@ -79,6 +79,23 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <!-- Native mode's second home-screen icon: opens the launcher and starts the game by
+         itself. Disabled until the player turns it on (GodotApp.setUnofficialGameIconEnabled). -->
+    <activity
+      android:name=".UnofficialGameActivity"
+      android:label="Slay the Spire 2 (Unofficial)"
+      android:icon="@drawable/ic_launcher"
+      android:theme="@android:style/Theme.Translucent.NoTitleBar"
+      android:enabled="false"
+      android:exported="true"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+    >
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
     <activity
       android:name=".GodotApp"
       android:label="StS2 Spirelink"

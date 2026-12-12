@@ -194,8 +194,12 @@ internal static class GraphicsSettingsPatches
         rows.AddChild(Toggle("Stay connected in the background (multiplayer)", MultiplayerKeepAliveSetting.Enabled, MultiplayerKeepAliveSetting.Set));
         // Native mode: compile the game for this phone (AOT), see STS2Mobile.Native.
         var nativeFiles = new Native.NativeModeFiles(OS.GetDataDir());
-        rows.AddChild(Toggle("Native mode (experimental; compiles in the background, used after restarts)",
+        rows.AddChild(Toggle("Native mode (experimental, builds in the background)",
             nativeFiles.Enabled, nativeFiles.SetEnabled));
+        // A second home-screen icon that starts straight into the game (UnofficialGameActivity).
+        if (OperatingSystem.IsAndroid())
+            rows.AddChild(Toggle("\"Slay the Spire 2 (Unofficial)\" icon (opens straight into the game)",
+                AndroidGodotAppBridge.IsUnofficialGameIconEnabled(), AndroidGodotAppBridge.SetUnofficialGameIconEnabled));
         rows.AddChild(Toggle("Performance overlay", PerformanceMonitor.OverlayEnabled, PerformanceMonitor.SetOverlay));
         rows.AddChild(Toggle("Log frame times", PerformanceMonitor.FrameLogEnabled, PerformanceMonitor.SetFrameLog));
         return rows;

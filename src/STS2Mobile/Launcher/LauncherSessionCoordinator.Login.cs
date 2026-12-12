@@ -87,6 +87,20 @@ internal sealed partial class LauncherSessionCoordinator
     {
         _view.SetStatus(status, LauncherStatusSeverity.Warning);
         SetLoginFormVisible(true, disabled: false);
+        StartDirectLaunchWithoutSignIn();
+    }
+
+    // Opened from the "Slay the Spire 2 (Unofficial)" icon but Steam wants a sign-in: if the
+    // game may start offline (downloaded, valid ownership marker), start it anyway and let it
+    // offer the sign-in in-game; otherwise the player signs in here first.
+    private void StartDirectLaunchWithoutSignIn()
+    {
+        if (!DirectGameLaunch.Requested)
+            return;
+        if (EvaluateOfflineLaunchReadiness()?.Ready == true && DirectGameLaunch.TryTake(signInWanted: true))
+            DirectGameLaunch.PressPlaySoon(_launch.LaunchPressed);
+        else
+            DirectGameLaunch.Cancel();
     }
 
     private void SetLoginFormVisible(bool visible, bool disabled)

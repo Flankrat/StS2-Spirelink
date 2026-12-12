@@ -158,6 +158,14 @@ internal static class AndroidGodotAppBridge
             () => (string)GetInstanceOnCurrentThread()?.Call("getVersionName")
         );
 
+    // Native mode's "Slay the Spire 2 (Unofficial)" home-screen icon (UnofficialGameActivity).
+    internal static bool IsUnofficialGameIconEnabled()
+        => AndroidBridgeDispatcher.Run(
+            () => (bool)(GetInstanceOnCurrentThread()?.Call("isUnofficialGameIconEnabled") ?? false)
+        );
+
+    internal static void SetUnofficialGameIconEnabled(bool enabled) => CallVoid("setUnofficialGameIconEnabled", enabled);
+
     internal static int GetVersionCode()
         => AndroidBridgeDispatcher.Run(
             () => (int)(GetInstanceOnCurrentThread()?.Call("getVersionCode") ?? 0)

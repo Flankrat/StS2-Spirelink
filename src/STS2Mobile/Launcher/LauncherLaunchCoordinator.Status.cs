@@ -39,6 +39,9 @@ internal sealed partial class LauncherLaunchCoordinator
         STS2Mobile.PatchHelper.Log("[Launcher] Ready-to-launch UI phase: previous launch warning");
         _diagnostics.ShowPreviousLaunchWarningIfNeeded();
         STS2Mobile.PatchHelper.Log("[Launcher] Ready-to-launch UI phase complete: previous launch warning");
+        // Opened from the "Slay the Spire 2 (Unofficial)" icon: press Play for the player.
+        if (DirectGameLaunch.TryTake(signInWanted: false))
+            DirectGameLaunch.PressPlaySoon(LaunchPressed);
     }
 
     internal void ShowLaunchActions(LaunchUpdateAction updateAction)

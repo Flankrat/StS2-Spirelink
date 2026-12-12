@@ -1484,6 +1484,23 @@ public class GodotApp extends GodotActivity {
 		RefreshRateController.apply(this, fps);
 	}
 
+	// The "Slay the Spire 2 (Unofficial)" home-screen icon (UnofficialGameActivity), switched
+	// on and off from Settings > Graphics. DONT_KILL_APP: toggling it must not end the game.
+	public boolean isUnofficialGameIconEnabled() {
+		int state = getPackageManager().getComponentEnabledSetting(
+			new android.content.ComponentName(this, UnofficialGameActivity.class));
+		return state == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+	}
+
+	public void setUnofficialGameIconEnabled(boolean enabled) {
+		getPackageManager().setComponentEnabledSetting(
+			new android.content.ComponentName(this, UnofficialGameActivity.class),
+			enabled
+				? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+				: android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+			android.content.pm.PackageManager.DONT_KILL_APP);
+	}
+
 	// For crash reports: a report is only offered for the build that wrote it.
 	public int getVersionCode() {
 		return BuildConfig.VERSION_CODE;

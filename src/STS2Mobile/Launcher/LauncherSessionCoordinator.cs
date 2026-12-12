@@ -40,10 +40,13 @@ internal sealed partial class LauncherSessionCoordinator
 
     internal bool StartSessionFlow()
     {
+        // Opened from the "Slay the Spire 2 (Unofficial)" icon: start the game once ready.
+        DirectGameLaunch.ReadRequest();
         var result = _model.StartSession();
         if (_downloads.TryStartAutomaticRepair()
             || (result.ReadyToLaunch && _downloads.TryShowDownloadRecovery()))
         {
+            DirectGameLaunch.Cancel();
             return false;
         }
         HandleSessionFlow(result);

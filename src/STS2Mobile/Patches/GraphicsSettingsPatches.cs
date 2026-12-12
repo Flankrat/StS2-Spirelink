@@ -185,6 +185,9 @@ internal static class GraphicsSettingsPatches
             "Makes the game's text bigger without changing the layout. Text still fits its box.",
             PhoneControls.SetFontPercent);
 
+        // StS1-style touch controls and layout (TouchMode); off gives the plain PC game.
+        rows.AddChild(Toggle("Touch mode (tap to inspect, confirm to buy, bigger targets; layout after restart)",
+            TouchMode.Setting, TouchMode.Set));
         rows.AddChild(Toggle("Right-click button", PhoneControls.RightClickButton, PhoneControls.SetRightClickButton));
         rows.AddChild(Toggle("Reaction button (multiplayer)", PhoneControls.ReactionButton, PhoneControls.SetReactionButton));
         // Off saves battery, but leaving the app then drops you from a friend's game after ~20 s.

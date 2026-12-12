@@ -4,15 +4,18 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
 namespace STS2Mobile.Patches;
 
 // Select-then-confirm for things that spend gold or can't be undone, like StS1's touch mode
 // (ShopScreen/StoreRelic/StorePotion, CardRewardScreen, boss relics, CampfireUI there).
-// On a phone the first tap on one of these only SELECTS it: the game keeps it enlarged (the
-// emulated mouse stays on it, so its own hover look and tooltip stay up) and a Confirm button
-// appears just above it. Tapping the item again or the Confirm button does the action; a tap
-// anywhere else deselects. Covered:
+// In touch mode the first tap on one of these only SELECTS it: the game keeps it enlarged (the
+// emulated mouse stays on it, so its own hover look and tooltip stay up) and the game's own
+// Confirm button slides in at the bottom right, as StS1's ConfirmButton does. Only Confirm does
+// the action; tapping the item again keeps it selected; letting go anywhere else deselects.
+// Can't-afford / sold-out taps get the game's feedback at once (StS1: cant-buy speech + sound).
+// Covered:
 // - Merchant: cards, relics, potions, card removal (NMerchantSlot.OnMouseReleased).
 // - Card reward picks (NCardRewardSelectionScreen.SelectCard) and "choose a card" screens
 //   (NChooseACardSelectionScreen.SelectHolder).
@@ -156,23 +159,25 @@ internal static class TouchConfirmPatches
 
     // ---- Selection state ----
 
-    // True when the action should run now: Confirm is running it, not on Android, or the same item
-    // was already selected (second tap). Otherwise selects the item and shows the Confirm button.
+    // True when the action should run now: Confirm is running it, or touch mode is off. Otherwise
+    // the tap only selects the item and shows the Confirm button. As in StS1, tapping the selected
+    // item again keeps it selected (StS1 reselects it); only Confirm acts.
     private static bool Gate(Node owner, Control area, string label, Action confirm)
     {
-        if (_bypass || !OperatingSystem.IsAndroid())
+        if (_bypass || !TouchMode.Enabled)
             return true;
         if (IsLive(_owner) && _owner == owner)
         {
-            Clear();
-            return true;
+            _confirm = confirm; // same item: refresh the action, stay selected
+            ShowButton(label);
+            return false;
         }
         _owner = owner;
         _area = area;
         _confirm = confirm;
         HookFrame(owner);
         ShowButton(label);
-        PatchHelper.Log($"TouchConfirm: selected {owner.GetType().Name}; tap again or Confirm to {label.ToLowerInvariant()}");
+        PatchHelper.Log($"TouchConfirm: selected {owner.GetType().Name}; Confirm to {label.ToLowerInvariant()}");
         return false;
     }
 
@@ -181,8 +186,7 @@ internal static class TouchConfirmPatches
         _owner = null;
         _area = null;
         _confirm = null;
-        if (GodotObject.IsInstanceValid(_button))
-            _button.Visible = false;
+        HideButton();
     }
 
     private static void OnConfirmPressed()
@@ -206,14 +210,15 @@ internal static class TouchConfirmPatches
         }
     }
 
-    // Every frame: drop the selection when the item went away, and on a new touch outside the item
-    // and the Confirm button (StS1: tapping elsewhere deselects).
+    // Every frame: drop the selection when the item went away, and when a touch is let go outside
+    // the item and the Confirm button (StS1: InputHelper.justReleasedClickLeft && !confirm hovered
+    // -> resetTouchscreenVars).
     private static void OnFrame()
     {
         try
         {
             var down = Input.IsMouseButtonPressed(MouseButton.Left);
-            var pressedNow = down && !_wasDown;
+            var releasedNow = !down && _wasDown;
             _wasDown = down;
             if (_owner == null)
                 return;
@@ -223,11 +228,11 @@ internal static class TouchConfirmPatches
                 return;
             }
             PlaceButton();
-            if (!pressedNow)
+            if (!releasedNow)
                 return;
             var mouse = _area.GetViewport().GetMousePosition();
-            var onButton = GodotObject.IsInstanceValid(_button) && _button.Visible
-                && _button.GetGlobalRect().Grow(8).HasPoint(mouse);
+            var button = ActiveButton();
+            var onButton = button != null && button.GetGlobalRect().Grow(8).HasPoint(mouse);
             if (!onButton && !ScreenRect(_area).Grow(12).HasPoint(mouse))
                 Clear();
         }
@@ -249,11 +254,118 @@ internal static class TouchConfirmPatches
         any.GetTree().ProcessFrame += OnFrame;
     }
 
+    // StS1 shows each screen's own ConfirmButton, which slides in at the bottom right. StS2 has the
+    // same kind of button (NConfirmButton, scenes/ui/confirm_button.tscn: slides in at the bottom
+    // right, localized "Confirm"), so that one is used. The floating pill below is only a
+    // fallback if the scene can't be loaded.
+    private const string ConfirmScene = "res://scenes/ui/confirm_button.tscn";
+    private static NClickableControl _gameButton;
+    private static bool _gameButtonTried;
+
     private static void ShowButton(string label)
+    {
+        if (GameButton() is { } game)
+        {
+            // Before its _Ready (first use: the layer is added deferred) it can't animate yet;
+            // OnGameButtonReady enables it then if something is still selected.
+            if (game.IsNodeReady() && !game.IsEnabled)
+                game.Enable(); // slides in
+            return;
+        }
+        ShowPill(label);
+    }
+
+    private static void OnGameButtonReady()
+    {
+        if (_owner != null && GodotObject.IsInstanceValid(_gameButton) && !_gameButton.IsEnabled)
+            _gameButton.Enable();
+    }
+
+    private static void HideButton()
+    {
+        // (Not before its _Ready: it starts disabled there anyway.)
+        if (GodotObject.IsInstanceValid(_gameButton) && _gameButton.IsNodeReady() && _gameButton.IsEnabled)
+            _gameButton.Disable(); // slides out
+        if (GodotObject.IsInstanceValid(_button))
+            _button.Visible = false;
+    }
+
+    // The first clickable control inside a scene (if the scene's root isn't the button itself).
+    private static NClickableControl FindClickable(Node node)
+    {
+        if (node == null)
+            return null;
+        foreach (var child in node.GetChildren())
+        {
+            if (child is NClickableControl c)
+                return c;
+            if (FindClickable(child) is { } deeper)
+                return deeper;
+        }
+        return null;
+    }
+
+    // The button a touch can confirm with right now, or null.
+    private static Control ActiveButton()
+    {
+        if (GodotObject.IsInstanceValid(_gameButton) && _gameButton.IsNodeReady() && _gameButton.IsEnabled)
+            return _gameButton;
+        if (GodotObject.IsInstanceValid(_button) && _button.Visible)
+            return _button;
+        return null;
+    }
+
+    // Loads the game's confirm button once, on its own layer above the game's screens.
+    private static NClickableControl GameButton()
+    {
+        if (GodotObject.IsInstanceValid(_gameButton))
+            return _gameButton;
+        if (_gameButtonTried)
+            return null;
+        _gameButtonTried = true;
+        try
+        {
+            var root = ResourceLoader.Load<PackedScene>(ConfirmScene)?.Instantiate();
+            // The scene's root should be the NConfirmButton; accept one inside it too.
+            var button = root as NClickableControl ?? FindClickable(root);
+            if (button == null)
+            {
+                PatchHelper.Log("TouchConfirm: game confirm button not available, using the fallback button");
+                root?.QueueFree();
+                return null;
+            }
+            // No keyboard/controller hotkey: this button only exists for touch.
+            AccessTools.Method(button.GetType(), "OverrideHotkeys")?.Invoke(button, new object[] { Array.Empty<string>() });
+            button.Connect(NClickableControl.SignalName.Released,
+                Callable.From<NClickableControl>(_ => OnConfirmPressed()));
+            button.Ready += OnGameButtonReady;
+            EnsureLayer();
+            _layer.AddChild(root); // its _Ready places it at the bottom right, disabled
+            _gameButton = button;
+            return button;
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"TouchConfirm: game confirm button failed: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static void EnsureLayer()
+    {
+        if (GodotObject.IsInstanceValid(_layer))
+            return;
+        _layer = new CanvasLayer { Layer = 125 };
+        // Added deferred: this runs inside the game's input handling.
+        _owner.GetTree().Root.CallDeferred(Node.MethodName.AddChild, _layer);
+    }
+
+    // Fallback: a floating pill by the item.
+    private static void ShowPill(string label)
     {
         if (!GodotObject.IsInstanceValid(_button))
         {
-            _layer = new CanvasLayer { Layer = 125 };
+            EnsureLayer();
             _button = new Button
             {
                 CustomMinimumSize = new Vector2(200, 76),
@@ -269,8 +381,6 @@ internal static class TouchConfirmPatches
                 _button.AddThemeStyleboxOverride(state, style);
             _button.Pressed += OnConfirmPressed;
             _layer.AddChild(_button);
-            // Added deferred: this runs inside the game's input handling.
-            _owner.GetTree().Root.CallDeferred(Node.MethodName.AddChild, _layer);
         }
         _button.Text = "✓  " + label;
         _button.Size = _button.CustomMinimumSize;

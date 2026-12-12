@@ -58,7 +58,7 @@ internal static class TouchHoverCleanup
     {
         try
         {
-            if (OperatingSystem.IsAndroid() && !UsingController())
+            if (TouchMode.Enabled && !UsingController())
                 NHoverTipSet.Remove(__instance);
         }
         catch (Exception ex)
@@ -72,7 +72,7 @@ internal static class TouchHoverCleanup
     {
         try
         {
-            if (!OperatingSystem.IsAndroid())
+            if (!TouchMode.Enabled)
                 return;
             _pending = true;
             _quietFrames = 0;

@@ -31,18 +31,28 @@ internal static class TouchTargetPatches
     // Hit area growth (width, height), relative to the control's own size.
     private static readonly Vector2 CreaturePad = new(1.17f, 1.0f);  // StS1: hb_w *= 1.17
     private static readonly Vector2 MapPointPad = new(1.6f, 1.6f);   // StS1: 114 vs 64 (1.78x); a bit less, StS2's points sit closer
-    private static readonly Vector2 YesNoPad = new(1.15f, 1.5f);     // StS1: 240x110 vs 160x70; wider would overlap the other button
+    // (Yes/No popups: the whole popup is scaled up in TouchScreenLayoutPatches instead.)
     private static readonly Vector2 PotionPad = new(1.0f, 1.35f);    // StS1: 64 vs 56; slots sit side by side, so only taller
 
     // Number sizes, StS1 mobile font size / PC font size.
     private const float HpLabelScale = 29f / 22f;
     private const float BlockLabelScale = 30f / 24f;
-    private const float PowerAmountScale = 20f / 16f;
+    // Power row: StS1 mobile draws power icons 1.17x and spaces them 55 vs 48 (1.15x); the whole
+    // row is scaled 1.17x, so the amount number only needs the rest of its 20/16 font bump.
+    private const float PowerRowScale = 1.17f;
+    private const float PowerAmountScale = 20f / 16f / PowerRowScale;
+    // Intents: StS1 mobile draws the intent icon and its background 1.2x.
+    private const float IntentScale = 1.2f;
 
     internal static void Apply(Harmony harmony)
     {
+        // Patched on Android; each change checks TouchMode when a node is built.
         if (!OperatingSystem.IsAndroid())
             return;
+        PatchHelper.Patch(harmony, typeof(NIntent), "_Ready",
+            postfix: PatchHelper.Method(typeof(TouchTargetPatches), nameof(IntentReadyPostfix)));
+        PatchHelper.Patch(harmony, typeof(NPowerContainer), "SetCreatureBounds",
+            postfix: PatchHelper.Method(typeof(TouchTargetPatches), nameof(PowerContainerPostfix)));
 
         // Creatures: the Hitbox exists after _Ready; targetable on/off is mirrored onto the pad.
         PatchHelper.Patch(harmony, typeof(NCreature), "_Ready",
@@ -62,10 +72,43 @@ internal static class TouchTargetPatches
             postfix: PatchHelper.Method(typeof(TouchTargetPatches), nameof(PowerReadyPostfix)));
     }
 
+    // Intent icon (with its number) 1.2x around its middle.
+    private static void IntentReadyPostfix(NIntent __instance)
+    {
+        try
+        {
+            if (TouchMode.Enabled)
+                ScaleAroundCentre(__instance, IntentScale);
+        }
+        catch (Exception e)
+        {
+            PatchHelper.Log("[Touch] Intent size skipped: " + e.GetType().Name);
+        }
+    }
+
+    // Power row 1.17x from its top-left (where the game lines it up with the creature), so icons,
+    // spacing and wrap width all grow together and the row grows down and right like StS1's.
+    private static void PowerContainerPostfix(NPowerContainer __instance)
+    {
+        try
+        {
+            if (!TouchMode.Enabled)
+                return;
+            __instance.PivotOffset = Vector2.Zero;
+            __instance.Scale = Vector2.One * PowerRowScale;
+        }
+        catch (Exception e)
+        {
+            PatchHelper.Log("[Touch] Power row size skipped: " + e.GetType().Name);
+        }
+    }
+
     private static void CreatureReadyPostfix(NCreature __instance)
     {
         try
         {
+            if (!TouchMode.Enabled)
+                return;
             if (__instance.Hitbox != null)
                 AddPad(__instance.Hitbox, CreaturePad);
         }
@@ -94,13 +137,12 @@ internal static class TouchTargetPatches
     {
         try
         {
+            if (!TouchMode.Enabled)
+                return;
             switch (__instance)
             {
                 case NMapPoint:
                     AddPad(__instance, MapPointPad);
-                    break;
-                case NPopupYesNoButton:
-                    AddPad(__instance, YesNoPad);
                     break;
                 case NPotionHolder:
                     AddPad(__instance, PotionPad);
@@ -117,6 +159,8 @@ internal static class TouchTargetPatches
     {
         try
         {
+            if (!TouchMode.Enabled)
+                return;
             ScaleAroundCentre(Traverse.Create(__instance).Field("_hpLabel").GetValue<Control>(), HpLabelScale);
             ScaleAroundCentre(Traverse.Create(__instance).Field("_blockLabel").GetValue<Control>(), BlockLabelScale);
         }
@@ -130,6 +174,8 @@ internal static class TouchTargetPatches
     {
         try
         {
+            if (!TouchMode.Enabled)
+                return;
             ScaleAroundCentre(Traverse.Create(__instance).Field("_amountLabel").GetValue<Control>(), PowerAmountScale);
         }
         catch (Exception e)

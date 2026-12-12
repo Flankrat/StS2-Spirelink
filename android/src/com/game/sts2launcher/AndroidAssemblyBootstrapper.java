@@ -1954,7 +1954,8 @@ final class AndroidAssemblyBootstrapper {
 				);
 				return false;
 			}
-			String selectedPckSha256 = sha256Hex(selectedPck);
+			// The PCK is huge; reuse its digest while it and its install marker are unchanged.
+			String selectedPckSha256 = PckHashCache.sha256(selectedPck, this::sha256Hex);
 			if (!sourcePckSha256.equalsIgnoreCase(selectedPckSha256)) {
 				environment.warn(
 					"Runtime pack selected PCK hash mismatch: declared="

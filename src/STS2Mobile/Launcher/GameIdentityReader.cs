@@ -128,6 +128,8 @@ internal sealed class GameIdentityReader
         if (string.IsNullOrWhiteSpace(dataDir))
             throw new ArgumentException("A launcher data directory is required.", nameof(dataDir));
 
+        // Times each step, so a slow start shows whether hashing or something else took the time.
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         var normalizedBranch = SteamGameBranch.StorageIdentity(branch);
         var gameDirectory = SteamGameInstallPaths.GameDirectory(dataDir, normalizedBranch);
         var pckPath = Path.Combine(gameDirectory, LauncherStorageNames.GamePck);
@@ -139,6 +141,7 @@ internal sealed class GameIdentityReader
         var sourceBefore = GameIdentityFileSnapshot.Capture(sourceAssemblyPath, "selected source sts2.dll");
         RequireCompletedInstall(generationBefore.Snapshot, pckBefore, sourceBefore, markerPath);
         ValidatePckStructure(pckPath);
+        var checkedMs = timer.ElapsedMilliseconds;
 
         // Read-only callers still reuse a digest bound to the exact install
         // generation and current file snapshot. Disabling cache writes must not
@@ -153,6 +156,7 @@ internal sealed class GameIdentityReader
         if (!pckCacheHit)
             pckSha256 = HashCurrentFile(pckPath, "selected PCK");
         RequireUnchanged(pckBefore, pckPath, "selected PCK");
+        var pckMs = timer.ElapsedMilliseconds;
 
         // sts2.dll is deliberately always hashed. It is small enough that a
         // persistent digest cache only creates another invalidation problem.
@@ -183,6 +187,12 @@ internal sealed class GameIdentityReader
         );
         if (persistPckCache && !pckCacheHit)
             GameIdentityPckCache.TryWrite(dataDir, identity, pckBefore);
+
+        STS2Mobile.PatchHelper.Log(
+            $"[Launcher] Game identity read ({normalizedBranch}): checks {checkedMs} ms, "
+            + $"PCK {(pckCacheHit ? "from cache" : "hashed")} {pckMs - checkedMs} ms, "
+            + $"sts2.dll + finish {timer.ElapsedMilliseconds - pckMs} ms"
+        );
 
         return identity;
     }

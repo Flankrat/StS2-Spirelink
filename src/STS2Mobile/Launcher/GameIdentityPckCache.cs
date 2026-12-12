@@ -29,7 +29,10 @@ internal static class GameIdentityPckCache
         {
             var path = PathFor(dataDir, branch);
             if (!File.Exists(path))
+            {
+                STS2Mobile.PatchHelper.Log($"[Launcher] PCK identity cache miss: no cache file at {path}");
                 return false;
+            }
 
             using var document = JsonDocument.Parse(File.ReadAllText(path));
             var root = document.RootElement;
@@ -45,25 +48,31 @@ internal static class GameIdentityPckCache
                 return false;
             }
 
-            if (!string.Equals(
+            // Name the first thing that differs, so a cache that keeps missing can be explained from the log.
+            var mismatch =
+                !string.Equals(
                     SteamGameBranch.StorageIdentity(cachedBranch),
                     SteamGameBranch.StorageIdentity(branch),
                     StringComparison.Ordinal
-                )
-                || !string.Equals(cachedGeneration, installGeneration, StringComparison.OrdinalIgnoreCase)
-                || !PathsEqual(cachedPath, pck.NormalizedPath)
-                || cachedLength != pck.Length
-                || cachedMtime != pck.LastWriteTimeUtcTicks
-                || !GameIdentity.IsSha256(cachedSha256))
+                ) ? "branch"
+                : !string.Equals(cachedGeneration, installGeneration, StringComparison.OrdinalIgnoreCase) ? "install generation"
+                : !PathsEqual(cachedPath, pck.NormalizedPath) ? $"path ({cachedPath} vs {pck.NormalizedPath})"
+                : cachedLength != pck.Length ? $"length ({cachedLength} vs {pck.Length})"
+                : cachedMtime != pck.LastWriteTimeUtcTicks ? $"modified time ({cachedMtime} vs {pck.LastWriteTimeUtcTicks})"
+                : !GameIdentity.IsSha256(cachedSha256) ? "stored digest"
+                : null;
+            if (mismatch != null)
             {
+                STS2Mobile.PatchHelper.Log($"[Launcher] PCK identity cache miss: {mismatch} differs");
                 return false;
             }
 
             pckSha256 = cachedSha256.ToLowerInvariant();
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            STS2Mobile.PatchHelper.Log($"[Launcher] PCK identity cache miss: unreadable ({ex.GetType().Name}: {ex.Message})");
             return false;
         }
     }
@@ -116,12 +125,47 @@ internal static class GameIdentityPckCache
             : normalized;
     }
 
+    // Android reaches the app's folder as both /data/data/<pkg> and /data/user/0/<pkg> (one links to
+    // the other), and different callers pass different spellings. Comparing the text alone made the
+    // cache miss on every start, so when the text differs, compare the paths with links resolved.
     private static bool PathsEqual(string left, string right)
-        => string.Equals(
-            NormalizePath(left),
-            NormalizePath(right),
+    {
+        var normalizedLeft = NormalizePath(left);
+        var normalizedRight = NormalizePath(right);
+        if (string.Equals(normalizedLeft, normalizedRight, StringComparison.Ordinal))
+            return true;
+        return string.Equals(
+            NormalizePath(ResolveLinks(left)),
+            NormalizePath(ResolveLinks(right)),
             StringComparison.Ordinal
         );
+    }
+
+    // Rebuilds the path one folder at a time, following any symbolic link on the way.
+    internal static string ResolveLinks(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var root = Path.GetPathRoot(full) ?? string.Empty;
+            var current = root;
+            foreach (var part in full.Substring(root.Length).Split(
+                         new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                         StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, part);
+                // FileInfo can read a link whether it points at a file or a folder.
+                var target = new FileInfo(current).ResolveLinkTarget(returnFinalTarget: true);
+                if (target != null)
+                    current = Path.GetFullPath(target.FullName);
+            }
+            return current;
+        }
+        catch
+        {
+            return path;
+        }
+    }
 
     private static bool TryReadString(JsonElement root, string property, out string value)
     {

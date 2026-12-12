@@ -59,6 +59,24 @@ final class AndroidPreparedGameFiles {
 		}
 		long length = file.length();
 		long modified = file.lastModified();
+		if (file.equals(pck)) {
+			// The PCK goes through the shared cache, so an unchanged install isn't re-read every start.
+			String sha256 = PckHashCache.sha256(file, AndroidPreparedGameFiles::sha256OrEmpty);
+			HashedFile hashed = new HashedFile(length, modified, sha256);
+			if (PckHashCache.isSha256(sha256) && hashed.unchanged(file)) {
+				hashes.put(file.getAbsoluteFile(), hashed);
+			}
+			return;
+		}
+		String sha256 = sha256OrEmpty(file);
+		HashedFile hashed = new HashedFile(length, modified, sha256);
+		if (!sha256.isEmpty() && hashed.unchanged(file)) {
+			hashes.put(file.getAbsoluteFile(), hashed);
+		}
+	}
+
+	/** Reads a whole file and returns its lowercase hex SHA-256, or "" when it can't be read. */
+	static String sha256OrEmpty(File file) {
 		try (FileInputStream input = new FileInputStream(file)) {
 			MessageDigest digest = MessageDigest.getInstance("SHA-256");
 			byte[] buffer = new byte[256 * 1024];
@@ -71,12 +89,10 @@ final class AndroidPreparedGameFiles {
 				hex.append(Character.forDigit((value & 0xff) >>> 4, 16));
 				hex.append(Character.forDigit(value & 0xf, 16));
 			}
-			HashedFile hashed = new HashedFile(length, modified, hex.toString());
-			if (hashed.unchanged(file)) {
-				hashes.put(file.getAbsoluteFile(), hashed);
-			}
+			return hex.toString();
 		} catch (IOException | java.security.NoSuchAlgorithmException error) {
 			// Missing/unreadable evidence fails closed; never rehash it on the UI thread.
+			return "";
 		}
 	}
 

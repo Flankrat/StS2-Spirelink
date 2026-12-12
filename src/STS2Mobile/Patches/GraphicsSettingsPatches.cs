@@ -192,6 +192,10 @@ internal static class GraphicsSettingsPatches
         rows.AddChild(Toggle("Reaction button (multiplayer)", PhoneControls.ReactionButton, PhoneControls.SetReactionButton));
         // Off saves battery, but leaving the app then drops you from a friend's game after ~20 s.
         rows.AddChild(Toggle("Stay connected in the background (multiplayer)", MultiplayerKeepAliveSetting.Enabled, MultiplayerKeepAliveSetting.Set));
+        // Native mode: compile the game for this phone (AOT), see STS2Mobile.Native.
+        var nativeFiles = new Native.NativeModeFiles(OS.GetDataDir());
+        rows.AddChild(Toggle("Native mode (experimental; compiles in the background, used after restarts)",
+            nativeFiles.Enabled, nativeFiles.SetEnabled));
         rows.AddChild(Toggle("Performance overlay", PerformanceMonitor.OverlayEnabled, PerformanceMonitor.SetOverlay));
         rows.AddChild(Toggle("Log frame times", PerformanceMonitor.FrameLogEnabled, PerformanceMonitor.SetFrameLog));
         return rows;

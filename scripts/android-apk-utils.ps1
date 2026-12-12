@@ -329,7 +329,13 @@ function Test-AndroidApkContents {
         "libSystem.Security.Cryptography.Native.Android.so",
         "libmonosgen-2.0.so",
         # Steam multiplayer transport (native/steam-p2p/build-android.sh)
-        "libsts2_gns.so"
+        "libsts2_gns.so",
+        # Native mode: on-phone AOT compile, assemble and link (native/aot/build-android.sh)
+        "libspirelink-aot-driver.so",
+        "libspirelink-llvm-mc.so",
+        "libspirelink-lld.so",
+        # Mono's marshalling component: the AOT compiler needs it for P/Invoke wrappers
+        "libmono-component-marshal-ilgen.so"
     )
     $patchedMarker = ".NET: Android platform detected. Setting api_assemblies_dir to app data path"
     $staleMarker = ".NET: Android platform detected. Setting api_assemblies_dir directly to pck path"

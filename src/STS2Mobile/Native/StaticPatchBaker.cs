@@ -35,10 +35,14 @@ internal sealed class StaticPatchBaker
 
     internal StaticPatchBaker(string assemblyPath)
     {
+        // Cecil resolves referenced assemblies (System.Runtime and friends) while reading and
+        // writing; on the phone they sit next to the game assembly, not in a framework folder.
+        var resolver = new DefaultAssemblyResolver();
+        resolver.AddSearchDirectory(Path.GetDirectoryName(Path.GetFullPath(assemblyPath)));
         // Read everything into memory so the source file can be replaced or deleted later.
         _target = ModuleDefinition.ReadModule(
             assemblyPath,
-            new ReaderParameters { ReadingMode = ReadingMode.Immediate, InMemory = true }
+            new ReaderParameters { ReadingMode = ReadingMode.Immediate, InMemory = true, AssemblyResolver = resolver }
         );
         _targetName = _target.Assembly.Name.Name;
         SourceMvid = _target.Mvid;
@@ -65,7 +69,7 @@ internal sealed class StaticPatchBaker
                 {
                     // Clone into a fresh body first, so a failure leaves the original untouched.
                     target.Body = CloneBody(target, replacement);
-                    _baked[original.MetadataToken] = new BakedMethod(original.MetadataToken, Describe(original), patchKey);
+                    _baked[original.MetadataToken] = new BakedMethod(original.MetadataToken, MethodId(original), patchKey);
                     return true;
                 }
                 catch (Exception ex)
@@ -438,6 +442,13 @@ internal sealed class StaticPatchBaker
 
     internal static string Describe(MethodBase method) =>
         $"{method.DeclaringType?.FullName}::{method.Name}({string.Join(",", method.GetParameters().Select(p => p.ParameterType.Name))})";
+
+    // A method's identity across the original and the baked assembly: declaring type, name,
+    // parameter and return types. (Metadata tokens are not used: writing the assembly back out
+    // can renumber them.)
+    internal static string MethodId(MethodBase method) =>
+        $"{(method as MethodInfo)?.ReturnType.FullName ?? "void"} {method.DeclaringType?.FullName}::{method.Name}"
+        + $"({string.Join(",", method.GetParameters().Select(p => p.ParameterType.FullName ?? p.ParameterType.Name))})";
 
     internal sealed record BakedMethod(int Token, string Name, string PatchKey);
 }

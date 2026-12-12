@@ -69,6 +69,13 @@ This project uses the following third-party libraries and tools:
 - **Source**: https://github.com/dotnet/runtime
 - **Android build**: .NET 9.0.7 at `3c298d9f00936d651cc47d221762474e25277672`, with the constructor initialization guards and cache-maintenance export in [patches/mono](patches/mono). The pinned recipe retains the matching original BCL and records native output hashes in the launcher's embedded build manifest.
 
+## LLVM (llvm-mc, lld)
+
+- **License**: Apache 2.0 with LLVM Exceptions ([text](native/aot/LICENSES/LLVM-LICENSE.txt))
+- **Copyright**: (c) LLVM Project contributors
+- **Source**: https://github.com/llvm/llvm-project at llvmorg-19.1.7
+- **Android build**: built unmodified by [native/aot/build-android.sh](native/aot/build-android.sh) into `libspirelink-llvm-mc.so` and `libspirelink-lld.so` (AArch64 target only, libc++ linked statically). Native mode runs them on the phone to assemble and link the game's ahead-of-time compiled code.
+
 ## FMOD
 
 - **License**: Proprietary (FMOD EULA)

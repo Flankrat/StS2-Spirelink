@@ -77,6 +77,8 @@ internal static partial class LauncherGameStartupRecovery
         ))
             return;
 
+        // Native mode: every startup patch is applied by now (some only once the game starts).
+        Native.NativeModeStartup.AtHomeScreen(OS.GetDataDir());
         SchedulePostStartupDiagnostics(game, gameNode);
     }
 

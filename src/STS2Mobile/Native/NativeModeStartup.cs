@@ -5,71 +5,115 @@ using STS2Mobile.Launcher;
 
 namespace STS2Mobile.Native;
 
-// Native (AOT) mode around Spirelink's startup patching. Files under <user data>/native:
-//   capture.request        the launcher asks this launch to bake the patches (a JIT launch)
-//   capture/sts2.dll       the baked game assembly this launch wrote (input to the AOT compiler)
-//   capture/manifest.json  what was baked (NativeImageManifest)
-//   capture.done           written last, so the launcher knows the capture is complete
-//   active/manifest.json   present when the launcher installed a baked assembly + native image
+// Native (AOT) mode around Spirelink's startup patching, in the game process (file layout: see
+// NativeModeFiles). One of three things happens:
+//  - the baked assembly was loaded (native run): skip detours for patches compiled into it;
+//  - a capture was requested (JIT run): bake every patch into a copy of sts2.dll, then compile
+//    that copy in the background for the next start;
+//  - a finished capture is waiting for its native image (e.g. the app was closed mid-build):
+//    build it in the background.
 internal static class NativeModeStartup
 {
     private const string GameAssemblyName = "sts2";
     private static bool _capturing;
-
-    internal static string RootPath(string dataDir) => Path.Combine(dataDir, "native");
 
     // Runs before any Harmony patch is applied.
     internal static void BeforePatches(string dataDir)
     {
         try
         {
-            var root = RootPath(dataDir);
-            var activeManifest = Path.Combine(root, "active", "manifest.json");
-            var game = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == GameAssemblyName);
-            if (File.Exists(activeManifest) && game is not null)
+            var files = new NativeModeFiles(dataDir);
+            var loadedGame = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == GameAssemblyName);
+            NativeLog.Write($"[Native] startup check: enabled={files.Enabled} image={File.Exists(files.ImageManifest)} "
+                + $"captureRequest={File.Exists(files.CaptureRequest)} gameLoaded={(loadedGame is null ? "no" : loadedGame.ManifestModule.ModuleVersionId.ToString("N"))} dir={dataDir}");
+            if (File.Exists(files.ImageManifest))
             {
-                // Native run: the loaded game assembly should be the baked one.
-                NativeImagePatches.EnableBakedSkip(NativeImageManifest.Read(activeManifest), game.ManifestModule.ModuleVersionId, PatchHelper.Log);
-                PatchHelper.Log("[Native] native image active; compiled-in patches skip their runtime detours.");
-                return;
+                // Load the game assembly now, by name (the engine's load hook picks the native
+                // copy when there is one); it may not be loaded yet this early.
+                var game = System.Reflection.Assembly.Load(new System.Reflection.AssemblyName(GameAssemblyName));
+                var manifest = NativeImageManifest.Read(files.ImageManifest);
+                NativeLog.Write($"[Native] native image present; loaded {GameAssemblyName} mvid={game.ManifestModule.ModuleVersionId:N}, image mvid={manifest.PatchedMvid}");
+                if (string.Equals(manifest.PatchedMvid, game.ManifestModule.ModuleVersionId.ToString("N"), StringComparison.OrdinalIgnoreCase))
+                {
+                    NativeImagePatches.EnableBakedSkip(manifest, game.ManifestModule.ModuleVersionId, NativeLog.Write,
+                        () => TryWrite(files.ImageStale, "1"));
+                    NativeLog.Write($"[Native] running on the native image ({manifest.Baked.Count} patched methods compiled in).");
+                    return;
+                }
             }
 
-            if (File.Exists(Path.Combine(root, "capture.request")))
+            if (File.Exists(files.CaptureRequest))
             {
                 var source = GameRuntimeSlot.FindActiveAndroidAssemblyPath(dataDir);
-                NativeImagePatches.StartCapture(source, PatchHelper.Log);
+                NativeImagePatches.StartCapture(source, NativeLog.Write);
                 _capturing = true;
-                PatchHelper.Log($"[Native] capturing patches into a copy of {source}");
+                NativeLog.Write($"[Native] capturing patches into a copy of {source}");
             }
         }
         catch (Exception ex)
         {
             NativeImagePatches.Reset();
             _capturing = false;
-            PatchHelper.Log($"[Native] setup failed, continuing without native mode: {ex}");
+            NativeLog.Write($"[Native] setup failed, continuing without native mode: {ex}");
         }
     }
 
-    // Runs once Spirelink's startup patches are applied: writes the capture, if one is running.
-    internal static void AfterPatches(string dataDir)
+    // Runs when the game's home screen is ready. Not right after the startup patch
+    // orchestration: some patches are only applied once the game itself starts (settings,
+    // multiplayer screens), and a capture without them would leave those callers unpatched.
+    internal static void AtHomeScreen(string dataDir)
     {
-        if (!_capturing)
-            return;
+        var files = new NativeModeFiles(dataDir);
+        if (_capturing)
+            WriteCapture(files);
+        // One summary line, a little later: during startup the phone's log quota drops lines.
+        if (files.Enabled)
+        {
+            var nativeRun = NativeImagePatches.NativeRun;
+            System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(15)).ContinueWith(_ =>
+                NativeLog.Write(nativeRun
+                    ? $"[Native] summary: ran on the native image; {NativeImagePatches.SkippedDetours} detours skipped (compiled in), {NativeImagePatches.StaleDetours} patches missing from the image."
+                    : "[Native] summary: this start ran without the native image (JIT)."));
+        }
         try
         {
-            var root = RootPath(dataDir);
-            var output = Path.Combine(root, "capture");
-            File.Delete(Path.Combine(root, "capture.done"));
-            var manifest = NativeImagePatches.WriteCapture(Path.Combine(output, "sts2.dll"), Path.Combine(output, "manifest.json"));
-            File.WriteAllText(Path.Combine(root, "capture.done"), manifest.PatchedMvid);
-            File.Delete(Path.Combine(root, "capture.request"));
-            PatchHelper.Log($"[Native] baked {manifest.Baked.Count} patched methods ({manifest.Skipped.Count} not bakeable) into {output}");
-            foreach (var skipped in manifest.Skipped.Take(20))
-                PatchHelper.Log($"[Native]   not baked: {skipped}");
+            if (files.Enabled && File.Exists(files.CaptureDone) && !files.ImageComplete && !files.BuildFailedForCurrentCapture)
+                NativeImageBuilder.StartInBackground(dataDir, NativeLog.Write);
         }
         catch (Exception ex)
         {
-            PatchHelper.Log($"[Native] writing the capture failed: {ex}");
+            NativeLog.Write($"[Native] could not start the native image build: {ex.Message}");
+        }
+    }
+
+    private static void TryWrite(string path, string text)
+    {
+        try
+        {
+            File.WriteAllText(path, text);
+        }
+        catch
+        {
+            // best effort: the STALE log line still says what happened
+        }
+    }
+
+    private static void WriteCapture(NativeModeFiles files)
+    {
+        try
+        {
+            File.Delete(files.CaptureDone);
+            var manifest = NativeImagePatches.WriteCapture(files.CaptureAssembly, files.CaptureManifest);
+            // capture.done last: a capture interrupted before this line is never used.
+            File.WriteAllText(files.CaptureDone, manifest.PatchedMvid);
+            File.Delete(files.CaptureRequest);
+            NativeLog.Write($"[Native] baked {manifest.Baked.Count} patched methods ({manifest.Skipped.Count} not bakeable) into {files.CaptureDirectory}");
+            foreach (var skipped in manifest.Skipped.Take(20))
+                NativeLog.Write($"[Native]   not baked: {skipped}");
+        }
+        catch (Exception ex)
+        {
+            NativeLog.Write($"[Native] writing the capture failed: {ex}");
         }
         finally
         {

@@ -51,7 +51,6 @@ public static partial class ModEntry
             BootstrapTrace.Log("Starting startup patch orchestration");
             var patchResult = StartupPatchOrchestrator.Apply(harmony);
             BootstrapTrace.Log("Finished startup patch orchestration");
-            Native.NativeModeStartup.AfterPatches(OS.GetDataDir());
             LauncherRuntimePatchValidationEvidence.Write(OS.GetDataDir(), patchResult);
 
             if (patchResult.CriticalFailed)

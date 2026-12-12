@@ -14,7 +14,7 @@ index aed7eff..b100eb3 100644
  		if (DirAccess::exists(packed_path)) {
  			// The dotnet publish data is packed in the pck/zip.
 diff --git a/modules/mono/mono_gd/gd_mono.cpp b/modules/mono/mono_gd/gd_mono.cpp
-index 14dd433..01faddd 100644
+index 14dd433..46f03e0 100644
 --- a/modules/mono/mono_gd/gd_mono.cpp
 +++ b/modules/mono/mono_gd/gd_mono.cpp
 @@ -71,11 +71,23 @@ hostfxr_close_fn hostfxr_close = nullptr;
@@ -52,7 +52,36 @@ index 14dd433..01faddd 100644
  	err = OS::get_singleton()->get_dynamic_library_symbol_handle(lib, "mono_install_assembly_preload_hook", symbol);
  	ERR_FAIL_COND_V(err != OK, false);
  	mono_install_assembly_preload_hook = (mono_install_assembly_preload_hook_fn)symbol;
-@@ -601,6 +617,72 @@ godot_plugins_initialize_fn initialize_coreclr_and_godot_plugins(bool &r_runtime
+@@ -538,6 +554,19 @@ MonoAssembly *load_assembly_from_pck(MonoAssemblyName *p_assembly_name, char **p
+ 	String path = GodotSharpDirs::get_api_assemblies_dir();
+ 	path = path.path_join(assembly_name);
+ 
++	// Spirelink native mode: <user data>/aot/<assembly> plus <assembly>.so are a patched copy of
++	// the assembly and its precompiled (AOT) code, both made on this device. Load that copy
++	// instead: the native code only matches the exact assembly it was compiled from. Mono looks
++	// for native code at "<image name>.so", and the image is opened from memory, so the image
++	// is named by that full path (a bare name would never find it).
++	String image_name = assembly_name;
++	String aot_base = OS::get_singleton()->get_user_data_dir().path_join("aot").path_join(assembly_name);
++	if (aot_base.is_absolute_path() && FileAccess::exists(aot_base) && FileAccess::exists(aot_base + ".so")) {
++		path = aot_base;
++		image_name = aot_base;
++		print_line(".NET: Native mode: loading '" + assembly_name + "' with its native code from '" + aot_base + "'.");
++	}
++
+ 	print_verbose(".NET: Loading assembly '" + assembly_name + "' from '" + path + "'.");
+ 
+ 	if (!FileAccess::exists(path)) {
+@@ -555,7 +584,7 @@ MonoAssembly *load_assembly_from_pck(MonoAssemblyName *p_assembly_name, char **p
+ 			/*need_copy*/ true,
+ 			&status,
+ 			ref_only,
+-			assembly_name.utf8().get_data());
++			image_name.utf8().get_data());
+ 
+ 	ERR_FAIL_COND_V_MSG(status != MONO_IMAGE_OK || image == nullptr, nullptr, ".NET: Failed to open assembly image.");
+ 
+@@ -601,6 +630,72 @@ godot_plugins_initialize_fn initialize_coreclr_and_godot_plugins(bool &r_runtime
  			(void **)&godot_plugins_initialize);
  	ERR_FAIL_NULL_V_MSG(godot_plugins_initialize, nullptr, ".NET: Failed to get GodotPlugins initialization function pointer");
  
@@ -125,7 +154,7 @@ index 14dd433..01faddd 100644
  	return godot_plugins_initialize;
  }
  #endif
-@@ -705,8 +787,35 @@ void GDMono::initialize() {
+@@ -705,8 +800,35 @@ void GDMono::initialize() {
  
  	print_verbose(".NET: GodotPlugins initialized");
  

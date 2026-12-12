@@ -134,6 +134,9 @@ internal static class RuntimePackLaunchLifecycle
             PatchHelper.Log(
                 $"[Launcher] Launch authorized for '{expectedIdentity.Branch}' identity={expectedIdentity.Id} pack={finalValidation.Manifest.PackId}"
             );
+            // Native mode: keep, drop or request the native image before sts2.dll is loaded.
+            if (OperatingSystem.IsAndroid())
+                Native.NativeImageActivation.Prepare(dataDir, slot.ActiveAndroidAssemblyPath, PatchHelper.Log);
             return RuntimePackLaunchPreparationResult.Success(slot, promotion.Promoted);
         }
         catch (Exception ex)

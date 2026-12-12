@@ -330,6 +330,7 @@ internal static partial class Program
             ("handoff two consecutive process launches", HandoffTwoConsecutiveProcessLaunches),
             ("handoff timeout recovery rejects late callbacks", HandoffTimeoutRecoveryRejectsLateCallbacks),
             ("handoff simulates 256 reordered event sequences", HandoffSimulatesReorderedEventSequences),
+            ("static patch baker bakes Harmony patches", StaticPatchBakerBakesHarmonyPatches),
         };
 
         if (args.Length > 0)

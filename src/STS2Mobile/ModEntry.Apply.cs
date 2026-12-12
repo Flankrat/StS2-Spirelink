@@ -46,9 +46,12 @@ public static partial class ModEntry
             }
 
             var harmony = new Harmony(HarmonyId);
+            // Native mode: capture patches for an AOT image, or skip ones compiled into it.
+            Native.NativeModeStartup.BeforePatches(OS.GetDataDir());
             BootstrapTrace.Log("Starting startup patch orchestration");
             var patchResult = StartupPatchOrchestrator.Apply(harmony);
             BootstrapTrace.Log("Finished startup patch orchestration");
+            Native.NativeModeStartup.AfterPatches(OS.GetDataDir());
             LauncherRuntimePatchValidationEvidence.Write(OS.GetDataDir(), patchResult);
 
             if (patchResult.CriticalFailed)

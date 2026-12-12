@@ -123,7 +123,7 @@ index 027ff91..0000000
 -	}
 -}
 diff --git a/Harmony/Internal/MethodCreator.cs b/Harmony/Internal/MethodCreator.cs
-index 824debd..633517b 100644
+index 824debd..06aeb97 100644
 --- a/Harmony/Internal/MethodCreator.cs
 +++ b/Harmony/Internal/MethodCreator.cs
 @@ -3,6 +3,7 @@ using System.Collections.Generic;
@@ -169,15 +169,30 @@ index 824debd..633517b 100644
  
  			if (config.debug)
  			{
-@@ -204,7 +222,7 @@ namespace HarmonyLib
+@@ -204,7 +222,10 @@ namespace HarmonyLib
  
  			var codeEmitter = new Emitter(config.il);
  			this.EmitCodes(codeEmitter, config.instructions);
 -			var replacementMethod = config.patch.Generate();
++			// Spirelink: hand the finished body to a static patcher (not for reverse patches)
++			if (config.source is null)
++				StaticPatching.ReplacementBuilt?.Invoke(config.original, config.staticPatchKey, config.patch.Definition);
 +			var replacementMethod = config.patch.Generate(config.MethodBase.DeclaringType);
  
  			if (config.debug)
  			{
+diff --git a/Harmony/Internal/MethodCreatorConfig.cs b/Harmony/Internal/MethodCreatorConfig.cs
+index e986c78..e4f26b4 100644
+--- a/Harmony/Internal/MethodCreatorConfig.cs
++++ b/Harmony/Internal/MethodCreatorConfig.cs
+@@ -21,6 +21,7 @@ namespace HarmonyLib
+ 		internal readonly List<Infix> innerpostfixes;
+ 		internal readonly bool debug;
+ 		private readonly bool reversePatched;
++		internal string staticPatchKey; // Spirelink: identity of the patch set, for StaticPatching
+ 
+ 		internal MethodCreatorConfig(
+ 			MethodBase original,
 diff --git a/Harmony/Internal/MethodCreatorTools.cs b/Harmony/Internal/MethodCreatorTools.cs
 index ce1e4f3..f555ad9 100644
 --- a/Harmony/Internal/MethodCreatorTools.cs
@@ -210,6 +225,122 @@ index 43b8e53..3d84829 100644
  				param.Name = parameters[i].Name;
  			}
  
+diff --git a/Harmony/Internal/PatchFunctions.cs b/Harmony/Internal/PatchFunctions.cs
+index a2c2dc2..2db9b6b 100644
+--- a/Harmony/Internal/PatchFunctions.cs
++++ b/Harmony/Internal/PatchFunctions.cs
+@@ -22,7 +22,7 @@ namespace HarmonyLib
+ 			var sortedInnerPrefixes = GetInfixes(patchInfo.innerprefixes);
+ 			var sortedInnerPostfixes = GetInfixes(patchInfo.innerpostfixes);
+ 
+-			var patcher = new MethodCreator(new MethodCreatorConfig(
++			var config = new MethodCreatorConfig(
+ 				original,
+ 				null,
+ 				sortedPrefixes,
+@@ -33,10 +33,23 @@ namespace HarmonyLib
+ 				sortedInnerPostfixes,
+ 				debug,
+ 				reversePatched: false
+-			));
++			);
++			// Spirelink: name this exact patch set so a precompiled copy of it can be recognised
++			if (StaticPatching.ReplacementBuilt is not null || StaticPatching.SkipDetour is not null)
++				config.staticPatchKey = StaticPatching.PatchKey(original, sortedPrefixes, sortedPostfixes, sortedTranspilers, sortedFinalizers,
++					[.. patchInfo.innerprefixes.Concat(patchInfo.innerpostfixes).Select(p => p.PatchMethod)]);
++			var patcher = new MethodCreator(config);
+ 			var (replacement, finalInstructions) = patcher.CreateReplacement();
+ 			if (replacement is null) throw new MissingMethodException($"Cannot create replacement for {original.FullDescription()}");
+ 
++			// Spirelink: this patch set is already compiled into the method (AOT): no runtime detour
++			if (StaticPatching.SkipDetour?.Invoke(original, config.staticPatchKey) == true)
++			{
++				// An earlier, smaller patch set may have been detoured already; remove it
++				PatchTools.UndoDetour(original);
++				return replacement;
++			}
++
+ 			try
+ 			{
+ 				PatchTools.DetourMethod(original, replacement);
+diff --git a/Harmony/Internal/PatchTools.cs b/Harmony/Internal/PatchTools.cs
+index 1a6b503..32c706f 100644
+--- a/Harmony/Internal/PatchTools.cs
++++ b/Harmony/Internal/PatchTools.cs
+@@ -26,6 +26,19 @@ namespace HarmonyLib
+ 			}
+ 		}
+ 
++		// Spirelink: drop a method's detour (its patches are compiled into the method instead)
++		internal static void UndoDetour(MethodBase method)
++		{
++			lock (detours)
++			{
++				if (detours.TryGetValue(method, out var detour))
++				{
++					detour.Dispose();
++					_ = detours.Remove(method);
++				}
++			}
++		}
++
+ 		internal static readonly MethodInfo m_GetExecutingAssemblyReplacementTranspiler = SymbolExtensions.GetMethodInfo(() => GetExecutingAssemblyTranspiler(null));
+ 		internal static readonly MethodInfo m_GetExecutingAssembly = SymbolExtensions.GetMethodInfo(() => Assembly.GetExecutingAssembly());
+ 		internal static readonly MethodInfo m_GetExecutingAssemblyReplacement = SymbolExtensions.GetMethodInfo(() => GetExecutingAssemblyReplacement());
+diff --git a/Harmony/Public/StaticPatching.cs b/Harmony/Public/StaticPatching.cs
+new file mode 100644
+index 0000000..62e8105
+--- /dev/null
++++ b/Harmony/Public/StaticPatching.cs
+@@ -0,0 +1,48 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Reflection;
++using System.Text;
++
++namespace HarmonyLib
++{
++	/// <summary>Hooks for applying Harmony patches ahead of time (Spirelink, Android AOT).</summary>
++	/// <remarks>
++	/// Precompiled (AOT) code calls a method's precompiled body directly, so a runtime detour
++	/// doesn't reach it. Instead the finished replacement body that Harmony builds for each
++	/// patched method can be written into the assembly before it is precompiled, and the runtime
++	/// detour skipped for methods whose exact patch set is already compiled in.
++	/// </remarks>
++	public static class StaticPatching
++	{
++		/// <summary>Called for every patched method with its original, its patch key (see
++		/// <see cref="PatchKey"/>) and the finished replacement body (a Mono.Cecil
++		/// MethodDefinition, before it becomes runtime code). Copy what you need before
++		/// returning; the body is not valid afterwards.</summary>
++		public static Action<MethodBase, string, object> ReplacementBuilt;
++
++		/// <summary>Given a method and its patch key, return true to leave it undetoured because
++		/// that patch set is already compiled into the method itself.</summary>
++		public static Func<MethodBase, string, bool> SkipDetour;
++
++		/// <summary>A stable text naming a method's whole patch set: every patch method in order,
++		/// with its signature and its assembly's MVID (so a rebuilt patch assembly gives a new key).</summary>
++		public static string PatchKey(MethodBase original, IEnumerable<MethodInfo> prefixes, IEnumerable<MethodInfo> postfixes,
++			IEnumerable<MethodInfo> transpilers, IEnumerable<MethodInfo> finalizers, IEnumerable<MethodInfo> infixes)
++		{
++			var key = new StringBuilder(original.FullDescription());
++			void Add(string kind, IEnumerable<MethodInfo> methods)
++			{
++				foreach (var method in methods)
++					key.Append('|').Append(kind).Append(':').Append(method.FullDescription())
++						.Append('@').Append(method.Module.ModuleVersionId.ToString("N"));
++			}
++			Add("pre", prefixes);
++			Add("post", postfixes);
++			Add("trans", transpilers);
++			Add("fin", finalizers);
++			Add("in", infixes ?? Enumerable.Empty<MethodInfo>());
++			return key.ToString();
++		}
++	}
++}
 diff --git a/Lib.Harmony.Thin/Lib.Harmony.Thin.csproj b/Lib.Harmony.Thin/Lib.Harmony.Thin.csproj
 index e307bd5..fec77ae 100644
 --- a/Lib.Harmony.Thin/Lib.Harmony.Thin.csproj

@@ -6,15 +6,15 @@ namespace STS2Mobile.Steam;
 
 internal sealed partial class SteamConnection
 {
-    // EnsureConnected blocks (up to 30 s per attempt, plus backoff) and the launcher's requests
-    // start on the Godot main thread, so a connect there froze the whole screen. Already
-    // connected: return at once; otherwise do the blocking connect on a pool thread.
+    // Connects on the caller's thread, as before dev52. dev52 moved this to a pool thread (to
+    // stop the launcher freezing during a connect), but the wait below pumps the Android
+    // bridge itself, which only works on the main thread: on a pool thread the connect's own
+    // bridge calls (Java HTTP, decryption) could stall and every connect timed out on the
+    // phone. Kept as one place to change once the freeze is fixed in a way that keeps pumping.
     private Task EnsureConnectedAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!_disposing && !_disposed && TryUseExistingConnection())
-            return Task.CompletedTask;
-        return Task.Run(() => EnsureConnected(cancellationToken), cancellationToken);
+        EnsureConnected(cancellationToken);
+        return Task.CompletedTask;
     }
 
     private void EnsureConnected(

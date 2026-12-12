@@ -34,6 +34,17 @@ public final class NativeImageGuardTest {
 	}
 
 	@Test
+	public void removalLeavesNothingBehindAndClearsOldSetAsideFolders() throws Exception {
+		File files = filesWithImage("/data/app/~~old==/lib/arm64");
+		File leftover = new File(files, NativeImageGuard.SET_ASIDE_PREFIX + "1");
+		assertTrue(leftover.mkdirs());
+		write(new File(leftover, "sts2.dll.so"), "old code");
+		NativeImageGuard.removeIfFromOtherInstall(files, "/data/app/~~new==/lib/arm64");
+		String[] names = files.list();
+		assertEquals(0, names == null ? 0 : names.length);
+	}
+
+	@Test
 	public void noImageIsNothingToDo() throws Exception {
 		File files = Files.createTempDirectory("guard").toFile();
 		assertEquals("none", NativeImageGuard.removeIfFromOtherInstall(files, "/data/app/x/lib/arm64"));

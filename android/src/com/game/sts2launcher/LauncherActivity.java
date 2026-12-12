@@ -2,6 +2,7 @@ package com.game.sts2launcher;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -315,7 +316,9 @@ public class LauncherActivity extends Activity {
 		);
 	}
 
-	private void recordStartupPhase(String phase, String detail) {
+	// synchronized: called from the UI thread and the routing worker; the context file is truncated
+	// and rewritten, so two writers at once could leave one record's tail inside the other.
+	private synchronized void recordStartupPhase(String phase, String detail) {
 		String safePhase = sanitizeStartupMarkerValue(phase);
 		String safeDetail = sanitizeStartupMarkerValue(detail);
 		long elapsedMs = SystemClock.elapsedRealtime();
@@ -397,6 +400,17 @@ public class LauncherActivity extends Activity {
 		intent.removeExtra(
 			AndroidPendingLaunchState.NATIVE_RECOVERY_INTENT_EXTRA
 		);
+		// The extra alone can come from any app (this activity is exported) and would cancel the
+		// player's pending launch. Only act on it when NativeFallbackActivity set its private flag.
+		SharedPreferences preferences = getSharedPreferences(
+			AndroidPendingLaunchState.PREFERENCES_NAME,
+			MODE_PRIVATE
+		);
+		if (!preferences.getBoolean(AndroidPendingLaunchState.NATIVE_RECOVERY_PREFERENCE, false)) {
+			Log.w(TAG, "Ignored a native recovery request that did not come from Spirelink");
+			return false;
+		}
+		preferences.edit().remove(AndroidPendingLaunchState.NATIVE_RECOVERY_PREFERENCE).commit();
 		AndroidPendingLaunchState.ClearResult clearedState =
 			AndroidPendingLaunchStateAdapter.clearForRecovery(this, intent);
 		String detail = clearedState.summary();

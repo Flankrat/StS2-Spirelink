@@ -230,7 +230,16 @@ final class TombstoneParser {
 			switch (wireType) {
 				case 0: varint(); break;
 				case 1: advance(8); break;
-				case 2: advance((int)varint()); break;
+				case 2: {
+					// Checked as a long first: casting a corrupt 64-bit length to int could turn it
+					// into a small valid-looking skip (2^32 + 5 became 5) instead of an error.
+					long length = varint();
+					if (length < 0 || length > end - position) {
+						throw new IOException("bad length " + length);
+					}
+					advance((int)length);
+					break;
+				}
 				case 5: advance(4); break;
 				default: throw new IOException("unsupported wire type " + wireType);
 			}

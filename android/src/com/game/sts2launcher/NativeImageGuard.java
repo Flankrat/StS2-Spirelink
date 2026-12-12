@@ -33,6 +33,7 @@ final class NativeImageGuard {
 	 * log ("none", "current", or "removed: ...").
 	 */
 	static String removeIfFromOtherInstall(File filesDir, String nativeLibraryDir) {
+		deleteSetAsideFolders(filesDir);
 		File image = new File(filesDir, IMAGE_DIRECTORY);
 		File[] contents = image.listFiles();
 		if (contents == null || contents.length == 0) {
@@ -42,13 +43,32 @@ final class NativeImageGuard {
 		if (stamp != null && samePath(stamp, nativeLibraryDir)) {
 			return "current";
 		}
-		// Nothing has loaded these files yet (Godot hasn't started), so they can simply go.
-		for (File file : contents) {
-			deleteRecursively(file);
-		}
-		image.delete();
-		return "removed: made by another install of the app (stamp "
+		String reason = "made by another install of the app (stamp "
 			+ (stamp == null ? "missing" : stamp) + ", now " + nativeLibraryDir + ")";
+		// Renamed away first, in one step: if a delete below fails, no assembly/code pair is left
+		// under aot/ for the engine to load (deleting file by file could remove the stamp but
+		// leave an old pair behind). Nothing has loaded these files yet; Godot hasn't started.
+		File setAside = new File(filesDir, SET_ASIDE_PREFIX + System.currentTimeMillis());
+		if (image.renameTo(setAside)) {
+			deleteRecursively(setAside);
+			return "removed: " + reason;
+		}
+		deleteRecursively(image);
+		return image.exists()
+			? "COULD NOT REMOVE (" + reason + ")"
+			: "removed: " + reason;
+	}
+
+	static final String SET_ASIDE_PREFIX = IMAGE_DIRECTORY + ".removed-";
+
+	// A set-aside image whose delete failed last time (or was interrupted) is retried here.
+	private static void deleteSetAsideFolders(File filesDir) {
+		File[] leftovers = filesDir.listFiles((dir, name) -> name.startsWith(SET_ASIDE_PREFIX));
+		if (leftovers != null) {
+			for (File leftover : leftovers) {
+				deleteRecursively(leftover);
+			}
+		}
 	}
 
 	private static String readStamp(File stamp) {

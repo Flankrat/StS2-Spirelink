@@ -53,6 +53,7 @@ final class AndroidLauncherUpdater {
         cancelled = false;
         if (manual) showProgress("Checking for app updates", false);
         worker.execute(() -> {
+            deleteLeftoverUpdateFiles(activity.getPreferences(0).getBoolean("launcher_update_permission_pending", false));
             try {
                 String json = new String(read(API, 2 * 1024 * 1024), StandardCharsets.UTF_8);
                 PackageInfo installedInfo = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
@@ -86,14 +87,40 @@ final class AndroidLauncherUpdater {
         });
     }
 
-    private File apkFile() { return new File(activity.getCacheDir(), "launcher-update.apk"); }
+    // Update files live in their own cache subfolder, the only cache folder the FileProvider
+    // shares (res/xml/file_paths.xml), so the installer can be handed the APK and nothing else.
+    private File updatesDir() {
+        File folder = new File(activity.getCacheDir(), "updates");
+        folder.mkdirs();
+        return folder;
+    }
+
+    private File apkFile() { return new File(updatesDir(), "launcher-update.apk"); }
+
+    // Downloads killed mid-way (app closed or killed) left their randomly named .part file behind,
+    // up to an APK's size each, until the next update failed its free-space check. Runs on the
+    // worker, which runs one task at a time, so no download is writing while this deletes.
+    // keepApk: an update is waiting for the "install unknown apps" permission (resume()).
+    private void deleteLeftoverUpdateFiles(boolean keepApk) {
+        File[] files = updatesDir().listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (!keepApk || !file.getName().equals("launcher-update.apk")) file.delete();
+            }
+        }
+        // Builds before the updates/ folder kept these straight in the cache folder.
+        File[] old = activity.getCacheDir().listFiles((dir, name) -> name.startsWith("launcher-update"));
+        if (old != null) for (File file : old) file.delete();
+    }
 
     private void download(LauncherAppRelease release) {
         if (worker.isShutdown()) return; // destroyed: see check()
         cancelled = false;
         showProgress("Downloading " + release.version, true);
         worker.execute(() -> {
-            File partial = new File(activity.getCacheDir(), "launcher-update-" + java.util.UUID.randomUUID() + ".apk.part");
+            // A new download replaces any earlier APK, so free its space before the space check.
+            deleteLeftoverUpdateFiles(false);
+            File partial = new File(updatesDir(), "launcher-update-" + java.util.UUID.randomUUID() + ".apk.part");
             try {
                 if (activity.getCacheDir().getUsableSpace() < release.size * 2 + 32L * 1024 * 1024)
                     throw new IOException("Not enough free space to download and install this update.");
@@ -153,7 +180,7 @@ final class AndroidLauncherUpdater {
             throw new IOException("This APK is not newer than the installed app.");
         if (target.applicationInfo == null || target.applicationInfo.minSdkVersion > Build.VERSION.SDK_INT)
             throw new IOException("This release requires a newer Android version.");
-        if (!signers(signatures(current)).equals(signers(signatures(target))))
+        if (!signedByInstalledKey(current, target))
             throw new IOException("This APK's signing certificate does not match your installed app. Do not uninstall or clear app data to update.");
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(apk)) {
             // entries() rather than stream(): ZipFile.stream() needs Android 8 (API 26) and would
@@ -249,6 +276,23 @@ final class AndroidLauncherUpdater {
             ? info.signingInfo == null ? null : info.signingInfo.getApkContentsSigners()
             : info.signatures;
     }
+    // Same signer as the installed app, or a rotated key whose signing history includes the
+    // installed signer (APK Signature Scheme v3, Android 9+). Android itself accepts such an update
+    // and checks the history's proof chain when it parses the APK, so refusing it here would
+    // block every in-app update after a key rotation.
+    private static boolean signedByInstalledKey(PackageInfo current, PackageInfo target) throws IOException {
+        Set<String> installed = signers(signatures(current));
+        if (installed.equals(signers(signatures(target)))) return true;
+        if (Build.VERSION.SDK_INT < 28 || installed.size() != 1
+            || target.signingInfo == null || target.signingInfo.hasMultipleSigners()) return false;
+        Signature[] history = target.signingInfo.getSigningCertificateHistory();
+        if (history == null) return false;
+        for (Signature signature : history) {
+            if (installed.contains(signature.toCharsString())) return true;
+        }
+        return false;
+    }
+
     private static Set<String> signers(Signature[] signatures) throws IOException {
         if (signatures == null || signatures.length == 0) throw new IOException("APK signing information is missing.");
         Set<String> result = new HashSet<>();

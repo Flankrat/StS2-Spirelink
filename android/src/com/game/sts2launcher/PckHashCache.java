@@ -153,7 +153,8 @@ final class PckHashCache {
 
 	// Writes to a temp file and renames it, so a crash never leaves half a cache behind.
 	private static void writeEntries(File cacheFile, Map<String, Entry> entries) {
-		File temp = new File(cacheFile.getPath() + ".tmp");
+		// A unique temp name, so two processes writing at once can't write into the same temp file.
+		File temp = new File(cacheFile.getPath() + "." + System.nanoTime() + ".tmp");
 		try (Writer writer = new OutputStreamWriter(new FileOutputStream(temp), StandardCharsets.UTF_8)) {
 			for (Map.Entry<String, Entry> item : entries.entrySet()) {
 				Entry entry = item.getValue();

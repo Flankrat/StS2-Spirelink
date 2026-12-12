@@ -128,7 +128,9 @@ public class NativeFallbackActivity extends Activity {
 		}
 	}
 
-	private void recordStartupPhase(String phase, String detail) {
+	// synchronized: called from more than one thread; the context file is truncated and rewritten,
+	// so two writers at once could leave one record's tail inside the other.
+	private synchronized void recordStartupPhase(String phase, String detail) {
 		String safePhase = sanitizeStartupMarkerValue(phase);
 		String safeDetail = sanitizeStartupMarkerValue(detail);
 		long elapsedMs = SystemClock.elapsedRealtime();
@@ -966,6 +968,11 @@ public class NativeFallbackActivity extends Activity {
 			"native fallback recovery restart",
 			clearedSummary
 		);
+		// commit(), not apply(): the launcher must see the flag when it reads the extra.
+		getSharedPreferences(AndroidPendingLaunchState.PREFERENCES_NAME, MODE_PRIVATE)
+			.edit()
+			.putBoolean(AndroidPendingLaunchState.NATIVE_RECOVERY_PREFERENCE, true)
+			.commit();
 		Intent intent = new Intent(this, LauncherActivity.class);
 		intent.putExtra(
 			AndroidPendingLaunchState.NATIVE_RECOVERY_INTENT_EXTRA,

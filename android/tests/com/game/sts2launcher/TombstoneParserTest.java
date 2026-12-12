@@ -70,6 +70,17 @@ public final class TombstoneParserTest {
 		TombstoneParser.parse(new byte[] {(byte)0x52, (byte)0x10, 1, 2});
 	}
 
+	// An unknown field whose length doesn't fit in an int: cutting it to int made 2^32 + 5 into a
+	// valid-looking 5-byte skip. It must be rejected as a bad length instead.
+	@Test(expected = java.io.IOException.class)
+	public void oversizedSkippedFieldLengthIsRejected() throws Exception {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		writeVarint(out, (1000L << 3) | 2); // unknown field 1000, length-delimited
+		writeVarint(out, (1L << 32) + 5);
+		out.write(new byte[] {1, 2, 3, 4, 5});
+		TombstoneParser.parse(out.toByteArray());
+	}
+
 	private static byte[] message(byte[]... fields) throws Exception {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		for (byte[] field : fields) {

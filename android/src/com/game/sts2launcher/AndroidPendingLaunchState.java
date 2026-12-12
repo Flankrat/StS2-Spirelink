@@ -8,6 +8,10 @@ final class AndroidPendingLaunchState {
 	static final String SAFE_INTENT_EXTRA = "sts2_safe_launch";
 	static final String NATIVE_RECOVERY_INTENT_EXTRA =
 		"sts2_native_recovery";
+	// Set (in PREFERENCES_NAME) by NativeFallbackActivity right before it restarts the launcher with
+	// NATIVE_RECOVERY_INTENT_EXTRA. The launcher is exported, so any app can send that extra; only
+	// Spirelink can write its own preferences, so the extra counts only while this is set.
+	static final String NATIVE_RECOVERY_PREFERENCE = "native_recovery_restart_pending";
 
 	interface Preferences {
 		boolean gameLaunchPreferencePending();

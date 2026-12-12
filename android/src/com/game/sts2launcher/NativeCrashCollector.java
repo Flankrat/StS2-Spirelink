@@ -192,8 +192,17 @@ final class NativeCrashCollector {
 				return false;
 			}
 			File file = new File(folder, "pending-native-" + exit.getTimestamp() + ".json");
-			try (FileOutputStream out = new FileOutputStream(file)) {
+			// Written under another name, then renamed: this runs on a background thread at startup
+			// while the launcher may already be offering pending reports, and it must never read
+			// a half-written one. The temp name doesn't match the launcher's "pending-native-*.json".
+			File temp = new File(folder, "writing-native-" + exit.getTimestamp() + ".json.tmp");
+			try (FileOutputStream out = new FileOutputStream(temp)) {
 				out.write(json.toString().getBytes(StandardCharsets.UTF_8));
+				out.getFD().sync();
+			}
+			if (!temp.renameTo(file)) {
+				temp.delete();
+				return false;
 			}
 			return true;
 		} catch (Throwable e) {

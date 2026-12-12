@@ -1,6 +1,8 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using STS2Mobile.Patches;
+using STS2Mobile.Steam;
 
 namespace STS2Mobile.Launcher;
 internal partial class LauncherModel
@@ -17,6 +19,18 @@ internal partial class LauncherModel
     });
     private Task<string?> RunLoginAttemptAsync(int attemptId, string username, string password) => _steamSession.LoginAndVerifyAsync(username, password, RaiseLogReceived, RaiseCodeNeeded, () => BeginOwnershipVerification(attemptId));
     internal void SubmitCode(string code) => _steamSession.SubmitCode(code);
+
+    // Help > Sign out. A new attempt id makes any connect or sign-in still running count as
+    // stale, so its result can't put the old account back.
+    internal void SignOut()
+    {
+        Interlocked.Increment(ref _sessionAttemptId);
+        _steamSession.SignOut();
+        _connectionResolved = false;
+        SaveSyncService.Configure(_credentialStore);
+        SetSessionState(SessionState.Disconnected);
+        PatchHelper.Log("[Launcher] Signed out of Steam on this phone");
+    }
     private async Task RunConnectionAttemptAsync(SessionState state, Func<int, Task<string?>> run)
     {
         var attemptId = BeginSessionAttempt(state);

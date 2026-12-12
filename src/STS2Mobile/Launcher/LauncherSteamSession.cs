@@ -1,5 +1,6 @@
 using STS2Mobile.Steam;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace STS2Mobile.Launcher;
@@ -40,6 +41,16 @@ internal sealed partial class LauncherSteamSession : IDisposable
         }
 
         ResetAuth();
+    }
+
+    // Help > Sign out: forget the saved login on this phone and close the launcher's Steam
+    // connection. A running sign-in is ended too.
+    internal void SignOut()
+    {
+        ResetAuth();
+        var connection = Interlocked.Exchange(ref _connection, null);
+        connection?.Dispose();
+        _credentialStore.Clear();
     }
 
     internal void Dispose()

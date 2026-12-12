@@ -197,6 +197,7 @@ internal static partial class Program
             ("report redaction hides a typed account name", ReportRedactionHidesTypedAccountName),
             ("join list names are escaped", JoinListNamesAreEscaped),
             ("new backup survives future-dated ones", NewBackupSurvivesFutureDatedOnes),
+            ("steam TCP server list parses", TcpServerListParses),
             ("graphics performance maths", GraphicsPerformanceMath),
             ("no Godot callback overrides (they never run)", NoGodotCallbackOverrides),
             ("session failures only affect sync when relevant", SessionFailuresOnlyAffectSyncWhenRelevant),

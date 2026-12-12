@@ -49,6 +49,10 @@ internal static partial class SteamConnectionConfigurationFactory
 
             builder.WithHttpClientFactory(AndroidJavaHttpMessageHandler.CreateClient);
             builder.WithMachineInfoProvider(AndroidMachineInfo);
+            // Steam's connect directory now lists only websocket servers; get TCP ones from
+            // the older list instead and don't let SteamKit replace them (see the provider).
+            builder.WithServerListProvider(new AndroidTcpServerListProvider());
+            builder.WithDirectoryFetch(false);
         });
 
         SeedAndroidMachineIdCache(config);

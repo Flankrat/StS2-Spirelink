@@ -67,9 +67,37 @@ internal sealed partial class ActionSection
         LauncherButtonStyles.ApplySupportAction(appUpdate, _scale);
         appUpdate.Pressed += () => CheckAppUpdatesPressed?.Invoke();
         _helpDestination.AddChild(appUpdate);
+        AddSteamAccountButtons();
         _helpDestination.AddChild(BuildHelpDiagnosticsGroup());
         Visible = true;
         SetDestination(LauncherDestination.Home);
+    }
+
+    // Help > Steam account: always-available ways back to the sign-in form. Without them a
+    // failed or stuck saved sign-in left no way to sign in again short of clearing app data.
+    private void AddSteamAccountButtons()
+    {
+        var label = new StyledLabel("Steam account", _scale, fontSize: 14, align: HorizontalAlignment.Left);
+        label.AddThemeColorOverride("font_color", LauncherComponentTheme.TextSecondary);
+        _helpDestination.AddChild(label);
+
+        var signIn = new StyledButton("Sign in", _scale, height: LauncherSectionMetrics.SecondaryButtonHeight)
+        {
+            Name = "SteamSignIn",
+            TooltipText = "Show the Steam sign-in form (the saved sign-in is kept until a new one succeeds).",
+        };
+        LauncherButtonStyles.ApplySupportAction(signIn, _scale);
+        signIn.Pressed += () => SignInPressed?.Invoke();
+        _helpDestination.AddChild(signIn);
+
+        var signOut = new StyledButton("Sign out", _scale, height: LauncherSectionMetrics.SecondaryButtonHeight)
+        {
+            Name = "SteamSignOut",
+            TooltipText = "Forget the saved Steam sign-in on this phone. Game files and saves stay.",
+        };
+        LauncherButtonStyles.ApplySupportAction(signOut, _scale);
+        signOut.Pressed += () => SignOutPressed?.Invoke();
+        _helpDestination.AddChild(signOut);
     }
 
     private VBoxContainer BuildVersionMaintenanceGroup()

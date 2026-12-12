@@ -22,6 +22,8 @@ internal sealed partial class ActionSection : VBoxContainer
     internal event Action CopyRawLogPressed;
     internal event Action ReportBugPressed;
     internal event Action CheckAppUpdatesPressed;
+    internal event Action SignInPressed;
+    internal event Action SignOutPressed;
     internal event Action SafeLaunchPressed;
     internal event Action SaveSyncNowPressed;
     internal event Action SavePullPressed;

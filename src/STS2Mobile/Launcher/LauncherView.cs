@@ -27,6 +27,17 @@ internal sealed partial class LauncherView
         add => Actions.SaveRestorePressed += value;
         remove => Actions.SaveRestorePressed -= value;
     }
+    // Help > Steam account buttons.
+    internal event Action SignInRequested
+    {
+        add => Actions.SignInPressed += value;
+        remove => Actions.SignInPressed -= value;
+    }
+    internal event Action SignOutRequested
+    {
+        add => Actions.SignOutPressed += value;
+        remove => Actions.SignOutPressed -= value;
+    }
     private VBoxContainer HomeSections { get; }
     private ScrollContainer PrimaryScroll { get; }
     private Control FirstRunGuide { get; }

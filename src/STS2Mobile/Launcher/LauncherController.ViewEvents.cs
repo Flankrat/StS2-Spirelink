@@ -33,5 +33,7 @@ internal sealed partial class LauncherController
         _view.SaveRestoreRequested += SaveRestorePressed;
         _view.VerifyFilesRequested += _downloads.VerifyFilesPressed;
         _view.DestinationSelected += OnDestinationSelected;
+        _view.SignInRequested += _session.SignInPressed;
+        _view.SignOutRequested += _session.SignOutPressed;
     }
 }

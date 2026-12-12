@@ -29,6 +29,25 @@ internal sealed partial class LauncherSessionCoordinator
         );
     }
 
+    // Help > Sign in: show the sign-in form. The saved sign-in stays until a new one succeeds.
+    internal void SignInPressed()
+    {
+        if (_manualLoginInProgress)
+        {
+            _view.SetStatus("Steam sign-in is already running.", LauncherStatusSeverity.Working);
+            return;
+        }
+        ShowLogin();
+    }
+
+    // Help > Sign out: forget the saved sign-in, then show the sign-in form.
+    internal void SignOutPressed()
+    {
+        _manualLoginInProgress = false;
+        _model.SignOut();
+        ShowLoginForm("Signed out. Sign in with your Steam account.");
+    }
+
     internal void CodeSubmitPressed(string code)
     {
         _view.SetStatus("Verifying code...", LauncherStatusSeverity.Working);

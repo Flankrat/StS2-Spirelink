@@ -29,6 +29,16 @@ internal static partial class Program
         Equal("", LanMultiplayerPatcher.EscapeBbcode(null), "null name");
     }
 
+    // Steam's GetCMList answer becomes TCP server records (bad entries skipped, duplicates once).
+    private static void TcpServerListParses()
+    {
+        var json = "{\"response\":{\"serverlist\":[\"162.254.199.181:27017\",\"162.254.199.181:27017\",\"bad\",\"1.2.3.4:27018\"],\"serverlist_websockets\":[\"x.steamserver.net:443\"],\"result\":1}}";
+        var list = AndroidTcpServerListProvider.Parse(json);
+        Equal(2, list.Count, "two TCP servers");
+        Equal("162.254.199.181:27017", list[0].EndPoint.ToString(), "first server");
+        Equal(0, AndroidTcpServerListProvider.Parse("{\"response\":{}}").Count, "no list, no servers");
+    }
+
     // #14: with backups dated in the future (clock went back), a new backup still survives pruning.
     private static void NewBackupSurvivesFutureDatedOnes()
     {

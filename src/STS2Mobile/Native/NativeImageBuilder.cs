@@ -9,7 +9,8 @@ using STS2Mobile.Launcher;
 namespace STS2Mobile.Native;
 
 // Compiles the captured (baked) assemblies (NativeModeFiles.Assemblies) to native code on the
-// phone, one after the other, with three programs shipped in the APK's native library folder:
+// phone, all at the same time (one thread each), with three programs shipped in the APK's native
+// library folder:
 //   1. libspirelink-aot-driver.so: Mono's AOT compiler, <name>.dll -> <name>.s (assembly text)
 //   2. libspirelink-llvm-mc.so:    LLVM assembler, <name>.s -> <name>.o
 //   3. libspirelink-lld.so:        LLVM linker, <name>.o -> <name>.dll.so (what Mono loads)
@@ -82,40 +83,28 @@ internal static class NativeImageBuilder
             File.Copy(files.CaptureAssembly(name), Path.Combine(work, name + ".dll"));
         var started = Stopwatch.StartNew();
 
+        // The assemblies are built at the same time, each on its own thread: every tool is
+        // single-threaded and the phone has 8 cores, so GodotSharp (about 40 s) now finishes
+        // while sts2 is still compiling instead of after it. Each build reads only its own files;
+        // the shared build.log is written under a lock (Run).
         var count = NativeModeFiles.Assemblies.Count;
+        var builds = new System.Threading.Tasks.Task[count];
         for (var i = 0; i < count; i++)
         {
             var name = NativeModeFiles.Assemblies[i];
-            var assembly = Path.Combine(work, name + ".dll");
             var step = $"{name}, {i + 1}/{count}";
-
-            // 1. AOT compile (assembly -> .s). The runtime's component libraries must be on
-            //    LD_LIBRARY_PATH (marshalling stubs).
-            var source = Path.Combine(work, name + ".s");
-            log($"[Native] compiling {step} to native code...");
-            Run(files, Path.Combine(libraries, "libspirelink-aot-driver.so"),
-                new[] { libraries, work + ":" + publish, "--aot=asmonly,outfile=" + source, assembly },
-                libraries);
-            RequireOutput(source);
-
-            // 2. Assemble (.s -> .o).
-            var objectFile = Path.Combine(work, name + ".o");
-            log($"[Native] assembling {step}...");
-            Run(files, Path.Combine(libraries, "libspirelink-llvm-mc.so"),
-                new[] { "-triple=aarch64-linux-android", "-filetype=obj", "-o", objectFile, source },
-                libraries);
-            File.Delete(source);
-            RequireOutput(objectFile);
-
-            // 3. Link into the library Mono loads (.o -> .dll.so), in the staging folder. lld is a
-            //    multi-call program: under this file name it needs to be told it is ld.lld.
-            var code = Path.Combine(staging, name + ".dll.so");
-            log($"[Native] linking {step}...");
-            Run(files, Path.Combine(libraries, "libspirelink-lld.so"),
-                new[] { "-flavor", "gnu", "-shared", "--strip-debug", "-o", code, objectFile },
-                libraries);
-            File.Delete(objectFile);
-            RequireOutput(code);
+            builds[i] = System.Threading.Tasks.Task.Factory.StartNew(
+                () => BuildAssembly(files, libraries, work, publish, staging, name, step, log),
+                System.Threading.Tasks.TaskCreationOptions.LongRunning);
+        }
+        try
+        {
+            System.Threading.Tasks.Task.WaitAll(builds);
+        }
+        catch (AggregateException ex)
+        {
+            // The first real failure, as before (the caller logs its message and remembers it).
+            throw ex.Flatten().InnerExceptions[0];
         }
 
         // Install: each assembly and manifest goes with its code, then the folder is swapped in.
@@ -134,7 +123,46 @@ internal static class NativeImageBuilder
         log($"[Native] native image ready after {started.Elapsed.TotalSeconds:0} s; it is used from the next game start.");
     }
 
-    // Runs one tool at low CPU priority, appending its output to native/build.log.
+    // One assembly: compile, assemble, link. Runs on its own thread (see Build).
+    private static void BuildAssembly(NativeModeFiles files, string libraries, string work, string publish,
+        string staging, string name, string step, Action<string> log)
+    {
+        var assembly = Path.Combine(work, name + ".dll");
+
+        // 1. AOT compile (assembly -> .s). The runtime's component libraries must be on
+        //    LD_LIBRARY_PATH (marshalling stubs).
+        var source = Path.Combine(work, name + ".s");
+        log($"[Native] compiling {step} to native code...");
+        Run(files, Path.Combine(libraries, "libspirelink-aot-driver.so"),
+            new[] { libraries, work + ":" + publish, "--aot=asmonly,outfile=" + source, assembly },
+            libraries);
+        RequireOutput(source);
+
+        // 2. Assemble (.s -> .o).
+        var objectFile = Path.Combine(work, name + ".o");
+        log($"[Native] assembling {step}...");
+        Run(files, Path.Combine(libraries, "libspirelink-llvm-mc.so"),
+            new[] { "-triple=aarch64-linux-android", "-filetype=obj", "-o", objectFile, source },
+            libraries);
+        File.Delete(source);
+        RequireOutput(objectFile);
+
+        // 3. Link into the library Mono loads (.o -> .dll.so), in the staging folder. lld is a
+        //    multi-call program: under this file name it needs to be told it is ld.lld.
+        var code = Path.Combine(staging, name + ".dll.so");
+        log($"[Native] linking {step}...");
+        Run(files, Path.Combine(libraries, "libspirelink-lld.so"),
+            new[] { "-flavor", "gnu", "-shared", "--strip-debug", "-o", code, objectFile },
+            libraries);
+        File.Delete(objectFile);
+        RequireOutput(code);
+        log($"[Native] {name} done.");
+    }
+
+    private static readonly object BuildLogGate = new();
+
+    // Runs one tool at low CPU priority, then appends its command line and output to
+    // native/build.log in one locked write (two assemblies build at the same time).
     private static void Run(NativeModeFiles files, string program, IReadOnlyList<string> arguments, string libraries)
     {
         if (!File.Exists(program))
@@ -159,8 +187,6 @@ internal static class NativeImageBuilder
             info.ArgumentList.Add(argument);
         info.Environment["LD_LIBRARY_PATH"] = libraries;
 
-        using var log = new StreamWriter(files.BuildLog, append: true);
-        log.WriteLine($"$ {Path.GetFileName(program)} {string.Join(' ', arguments)}");
         using var process = Process.Start(info) ?? throw new InvalidOperationException($"could not start {program}");
         var output = new List<string>();
         process.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.Add(e.Data); };
@@ -168,13 +194,20 @@ internal static class NativeImageBuilder
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         process.WaitForExit();
-        lock (output)
+        // Written only now, in one go under a lock: the file used to stay open while the tool
+        // ran, which a second build running at the same time could not open.
+        lock (BuildLogGate)
         {
-            // Mono's AOT compiler prints a line per method; keep the log small.
-            foreach (var line in output.Count > 200 ? output.Take(50).Append("...").Concat(output.Skip(output.Count - 100)) : output)
-                log.WriteLine(line);
+            using var log = new StreamWriter(files.BuildLog, append: true);
+            log.WriteLine($"$ {Path.GetFileName(program)} {string.Join(' ', arguments)}");
+            lock (output)
+            {
+                // Mono's AOT compiler prints a line per method; keep the log small.
+                foreach (var line in output.Count > 200 ? output.Take(50).Append("...").Concat(output.Skip(output.Count - 100)) : output)
+                    log.WriteLine(line);
+            }
+            log.WriteLine($"exit {process.ExitCode}");
         }
-        log.WriteLine($"exit {process.ExitCode}");
         if (process.ExitCode != 0)
             throw new InvalidOperationException($"{Path.GetFileName(program)} exited with {process.ExitCode} (see {files.BuildLog})");
     }

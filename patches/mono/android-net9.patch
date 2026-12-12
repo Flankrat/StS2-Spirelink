@@ -447,3 +447,30 @@ index c74c5c1..596e1b0 100644
  	case FIELD_ATTRIBUTE_FAM_OR_ASSEM:
  		if (is_valid_family_access (access_klass, member_klass, context_klass))
  			return TRUE;
+diff --git a/src/mono/mono/mini/aot-compiler.c b/src/mono/mono/mini/aot-compiler.c
+index df45813..7af1504 100644
+--- a/src/mono/mono/mini/aot-compiler.c
++++ b/src/mono/mono/mini/aot-compiler.c
+@@ -1361,9 +1361,19 @@ arm64_emit_load_got_slot (MonoAotCompile *acfg, int dreg, int got_slot)
+ #endif
+ #else
+ 	/* Linux GAS */
+-	fprintf (acfg->fp, "adrp x16, %s+%d\n", acfg->got_symbol, offset & 0xfffff000);
+-	fprintf (acfg->fp, "add x16, x16, :lo12:%s\n", acfg->got_symbol);
+-	fprintf (acfg->fp, "ldr x%d, [x16, %d]\n", dreg, offset & 0xfff);
++	/*
++	 * Spirelink: the same three instructions, written as pre-encoded words plus explicit
++	 * relocations instead of assembly mnemonics. An AOT image has about two million GOT loads;
++	 * parsing and matching them as instructions took the assembler (llvm-mc) about half of its
++	 * time on a phone. The linked code is byte-for-byte the same:
++	 *   adrp x16, got+page        = 0x90000010 + R_AARCH64_ADR_PREL_PG_HI21
++	 *   add x16, x16, :lo12:got   = 0x91000210 + R_AARCH64_ADD_ABS_LO12_NC
++	 *   ldr xD, [x16, off]        = 0xF9400000 | (off / 8) << 10 | 16 << 5 | D (no relocation)
++	 */
++	g_assert ((offset & 0xfff) % 8 == 0 && dreg >= 0 && dreg <= 30);
++	fprintf (acfg->fp, ".reloc ., R_AARCH64_ADR_PREL_PG_HI21, %s+%d\n.inst 0x90000010\n", acfg->got_symbol, offset & 0xfffff000);
++	fprintf (acfg->fp, ".reloc ., R_AARCH64_ADD_ABS_LO12_NC, %s\n.inst 0x91000210\n", acfg->got_symbol);
++	fprintf (acfg->fp, ".inst 0x%x\n", 0xF9400000u | ((guint32)((offset & 0xfff) / 8) << 10) | (16u << 5) | (guint32)dreg);
+ #endif
+ }
+ 

@@ -252,6 +252,16 @@ internal sealed partial class PhoneControls : CanvasLayer
         UpdateReactionVisibility();
     }
 
+    // True when a touch at pos lands on the visible Cancel button (TouchInputPatches leaves that
+    // touch to the button instead of treating it as a tap on the hand).
+    internal static bool IsOverCancelButton(Vector2 pos)
+    {
+        var controls = _current;
+        return controls != null && GodotObject.IsInstanceValid(controls)
+            && controls._cancelCard != null && controls._cancelCard.Visible
+            && controls._cancelCard.GetGlobalRect().HasPoint(pos);
+    }
+
     // Every frame: the Cancel button follows whether a card is selected, GodotApp is told (so
     // Back cancels the card instead of offering to close the app), and a Back press is acted on.
     private void UpdateCardSelection()

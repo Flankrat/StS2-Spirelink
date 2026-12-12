@@ -38,7 +38,9 @@ internal static partial class LauncherPreferences
             try
             {
                 EnsurePreferenceDirectory(Path);
-                File.WriteAllText(Path, value ?? string.Empty);
+                // All-or-nothing: an in-place write cut short left an empty file, and the saved
+                // game branch (one of these) then fell back to the default.
+                AtomicFileWriter.WriteAllText(Path, value ?? string.Empty);
             }
             catch (Exception ex)
             {

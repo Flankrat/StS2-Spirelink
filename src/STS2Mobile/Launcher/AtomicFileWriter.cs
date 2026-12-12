@@ -67,6 +67,39 @@ internal sealed class AtomicFileWriter
         }
     }
 
+    // Replaces a small text file all-or-nothing (UTF-8, no BOM, like File.WriteAllText).
+    // durable: also flushed to disk and the folder synced (an fsync, a few ms on a phone), so the
+    // new contents survive a power cut. Without it the file is still never left empty or half
+    // written when the app dies mid-write; use that for settings saved on every slider step.
+    internal static void WriteAllText(string targetPath, string text, bool durable = true)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(text ?? string.Empty);
+        if (durable)
+        {
+            new AtomicFileWriter().WriteAllBytes(targetPath, bytes);
+            return;
+        }
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(targetPath));
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new IOException($"Cannot resolve the directory for atomic-write target: {targetPath}.");
+        Directory.CreateDirectory(directory);
+        var temporaryPath = Path.Combine(directory, $"{Path.GetFileName(targetPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllBytes(temporaryPath, bytes);
+            File.Move(temporaryPath, targetPath, overwrite: true);
+            temporaryPath = null;
+        }
+        finally
+        {
+            if (temporaryPath != null)
+            {
+                try { File.Delete(temporaryPath); } catch { /* readers only look at the target */ }
+            }
+        }
+    }
+
     // fsync on the directory (Linux/Android only; .NET has no API for it, and Windows commits
     // renames itself). Best effort: a failure here leaves the write as safe as it was before.
     internal static void SyncDirectory(string directory)

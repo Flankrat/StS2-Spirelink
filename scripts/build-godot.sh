@@ -76,11 +76,13 @@ for ARCH in $ARCHES; do
     echo "Updating libgodot_android.so for $ABI..."
     mkdir -p "$ANDROID_LIBS/$ABI"
     if [ -f "$ANDROID_LIBS/godot-lib.template_release.aar" ]; then
-        TMPDIR=$(mktemp -d)
-        mkdir -p "$TMPDIR/jni/$ABI"
-        cp "$BUILT_SO" "$TMPDIR/jni/$ABI/libgodot_android.so"
-        (cd "$TMPDIR" && zip -u "$ANDROID_LIBS/godot-lib.template_release.aar" "jni/$ABI/libgodot_android.so")
-        rm -rf "$TMPDIR"
+        # Not named TMPDIR: mktemp itself reads TMPDIR, so overwriting it (then deleting that
+        # folder) made the next architecture's mktemp fail when TMPDIR was already exported.
+        AAR_WORK_DIR=$(mktemp -d)
+        mkdir -p "$AAR_WORK_DIR/jni/$ABI"
+        cp "$BUILT_SO" "$AAR_WORK_DIR/jni/$ABI/libgodot_android.so"
+        (cd "$AAR_WORK_DIR" && zip -u "$ANDROID_LIBS/godot-lib.template_release.aar" "jni/$ABI/libgodot_android.so")
+        rm -rf "$AAR_WORK_DIR"
     else
         echo "No local Godot AAR found; updating JNI library only."
     fi

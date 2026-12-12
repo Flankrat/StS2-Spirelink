@@ -48,14 +48,19 @@ internal sealed class SaveSnapshots
         var temp = target + ".tmp";
         // Written to a temporary file first, so a crash never leaves a half backup behind.
         using (var stream = File.Create(temp))
-        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
         {
-            foreach (var (path, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
+            // leaveOpen: the zip writes its directory when disposed, then the finished file is
+            // flushed to disk before the rename, so a power cut can't leave a torn backup.
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
             {
-                var entry = zip.CreateEntry(path.Replace('\\', '/'), CompressionLevel.Fastest);
-                using var entryStream = entry.Open();
-                entryStream.Write(bytes, 0, bytes.Length);
+                foreach (var (path, bytes) in files.OrderBy(f => f.Key, StringComparer.Ordinal))
+                {
+                    var entry = zip.CreateEntry(path.Replace('\\', '/'), CompressionLevel.Fastest);
+                    using var entryStream = entry.Open();
+                    entryStream.Write(bytes, 0, bytes.Length);
+                }
             }
+            stream.Flush(flushToDisk: true);
         }
         File.Move(temp, target, overwrite: true);
         Prune(name);

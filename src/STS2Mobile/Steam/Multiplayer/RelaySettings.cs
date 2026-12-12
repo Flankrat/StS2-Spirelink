@@ -42,14 +42,18 @@ internal sealed record RelaySettings(string Servers, string Usernames, string Pa
     internal static RelaySettings Parse(string text)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var lineNumber = 0;
         foreach (var raw in (text ?? "").Split('\n'))
         {
+            lineNumber++;
             var line = raw.Trim();
             if (line.Length == 0 || line.StartsWith('#'))
                 continue;
             var equals = line.IndexOf('=');
+            // The line number only, never the text: a typo like "password hunter2" would put the
+            // password in the on-screen error and in the multiplayer report.
             if (equals <= 0)
-                throw new FormatException($"{FileName}: expected key=value, got \"{line}\".");
+                throw new FormatException($"{FileName}: line {lineNumber} is not key=value.");
             values[line[..equals].Trim()] = line[(equals + 1)..].Trim();
         }
 

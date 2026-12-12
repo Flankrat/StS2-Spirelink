@@ -289,8 +289,10 @@ internal sealed partial class DepotDownloader
             ? root
             : root + Path.DirectorySeparatorChar;
 
-        if (!string.Equals(fullPath, root, StringComparison.Ordinal)
-            && !fullPath.StartsWith(rootWithSeparator, StringComparison.Ordinal))
+        // Strictly inside the item folder: this resolves file entries, and one named "." resolved
+        // to the folder itself, so its temp write landed next to the folder instead of inside it.
+        if (!fullPath.StartsWith(rootWithSeparator, StringComparison.Ordinal)
+            || fullPath.Length == rootWithSeparator.Length)
         {
             throw new IOException($"Workshop depot path escapes item directory: {manifestPath}");
         }

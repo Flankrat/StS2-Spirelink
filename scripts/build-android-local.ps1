@@ -305,7 +305,6 @@ $gradleArgs = @(
     "-Pexport_package_name=$PackageName",
     "-Pexport_enabled_abis=$gradleAbiList",
     "-Prelease_keystore_file=$resolvedKeystore",
-    "-Prelease_keystore_password=$KeystorePassword",
     "-Prelease_keystore_alias=$KeystoreAlias"
 )
 
@@ -313,7 +312,17 @@ if ($ValidationGradleInitScript) {
     $gradleArgs += @('--init-script', (Resolve-Path -LiteralPath $ValidationGradleInitScript).Path)
 }
 
-& $GradlePath @gradleArgs
+# The keystore password goes to Gradle through the environment, not the command line: other
+# processes on the machine can read command lines (ps, Task Manager). Gradle turns
+# ORG_GRADLE_PROJECT_<name> into the project property <name>, which config.gradle reads.
+$previousKeystorePassword = $env:ORG_GRADLE_PROJECT_release_keystore_password
+$env:ORG_GRADLE_PROJECT_release_keystore_password = $KeystorePassword
+try {
+    & $GradlePath @gradleArgs
+}
+finally {
+    $env:ORG_GRADLE_PROJECT_release_keystore_password = $previousKeystorePassword
+}
 
 if ($LASTEXITCODE -ne 0) {
     throw "Gradle build failed"

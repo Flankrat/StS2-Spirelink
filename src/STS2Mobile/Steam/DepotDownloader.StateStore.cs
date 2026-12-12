@@ -60,15 +60,23 @@ internal sealed partial class DepotDownloader
             var depotId = depot.DepotId;
             var manifestPath = Path.Combine(_stateDir, $"{depotId}.manifest");
             var manifestTempPath = manifestPath + ".tmp";
+            // Each temp file is flushed to disk before its rename: otherwise a power cut could
+            // leave an empty file under the final name, losing the installed manifest (which
+            // turns off obsolete-file cleanup and chunk reuse for the next update).
             using (var fs = File.Create(manifestTempPath))
             {
                 manifest.Serialize(fs);
+                fs.Flush(flushToDisk: true);
             }
 
             CommitStateFile(manifestTempPath, manifestPath);
             var idPath = Path.Combine(_stateDir, $"{depotId}.id");
             var idTempPath = idPath + ".tmp";
-            File.WriteAllText(idTempPath, depot.ManifestId.ToString());
+            using (var fs = File.Create(idTempPath))
+            {
+                fs.Write(System.Text.Encoding.UTF8.GetBytes(depot.ManifestId.ToString()));
+                fs.Flush(flushToDisk: true);
+            }
             CommitStateFile(idTempPath, idPath);
             DeleteQuietly(manifestPath + ".bad");
             DeleteQuietly(idPath + ".bad");

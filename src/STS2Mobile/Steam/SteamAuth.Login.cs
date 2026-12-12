@@ -90,7 +90,9 @@ internal sealed partial class SteamAuth
         try
         {
             var pollResponse = await PollForAuthResultAndMaintainConnectionAsync(authSession);
-            Log($"Authentication successful for '{pollResponse.AccountName}'");
+            // No account name: logs end up in shared reports, and the scrubber only knows the
+            // name while credentials are saved (not after Sign out or a failed save).
+            Log("Authentication successful");
             return new LoginCredentials(pollResponse.AccountName, pollResponse.RefreshToken, pollResponse.NewGuardData ?? guardData);
         }
         finally

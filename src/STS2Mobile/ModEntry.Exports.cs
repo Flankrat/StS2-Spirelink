@@ -32,10 +32,19 @@ public static partial class ModEntry
         }
     }
 
+    // Every [UnmanagedCallersOnly] entry catches everything: an exception escaping one into native
+    // code ends the process at once, with no crash report and no launcher fallback.
     [UnmanagedCallersOnly]
     public static void Apply()
     {
-        ApplyInternal();
+        try
+        {
+            ApplyInternal();
+        }
+        catch (Exception ex)
+        {
+            BootstrapTrace.Log($"Unhandled bootstrap failure: {ex}");
+        }
     }
 
     [UnmanagedCallersOnly]
@@ -64,8 +73,16 @@ public static partial class ModEntry
     [UnmanagedCallersOnly]
     public static int HarmonyConstructorProbe()
     {
-        _ = new Harmony(HarmonyId);
-        return HarmonyConstructorProbeCode;
+        try
+        {
+            _ = new Harmony(HarmonyId);
+            return HarmonyConstructorProbeCode;
+        }
+        catch
+        {
+            // Not the success code: the caller reads this as "Harmony can't be created".
+            return ProbeFailure;
+        }
     }
 
     [UnmanagedCallersOnly]

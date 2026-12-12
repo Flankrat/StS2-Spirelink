@@ -151,7 +151,22 @@ internal sealed class SteamMultiplayerSession : IDisposable
         MultiplayerReport.Note($"lobby={lobby}; host={Host}");
 
         MultiplayerReport.Step("network", "Preparing the network connection...");
-        Native = new NativeGns(Self, SteamFriendLobbies.AppId);
+        var native = new NativeGns(Self, SteamFriendLobbies.AppId);
+        bool closed;
+        // Published under _pumpLock, which Dispose takes to set _disposed: either the close runs
+        // after this and finds Native to dispose, or this sees the close and disposes it here.
+        // Without it, a session closed during the lobby join never disposed this connection, and
+        // its "one connection at a time" flag blocked every later join until the app restarted.
+        lock (_pumpLock)
+        {
+            Native = native;
+            closed = _disposed;
+        }
+        if (closed)
+        {
+            native.Dispose();
+            throw new OperationCanceledException("The multiplayer session was closed while connecting.");
+        }
         var addresses = Native.LocalAddressCount();
         MultiplayerReport.Note($"transport-revision={NativeGns.TransportRevision}; local-addresses={addresses}");
         if (addresses <= 0)
@@ -373,16 +388,31 @@ internal sealed class SteamMultiplayerSession : IDisposable
         });
     }
 
-    // The game reads the away queues before the connection itself, so order is kept.
+    // The game reads the away queues before the connection itself, so order is kept. Both steps
+    // run under _pumpLock: otherwise, when handling one packet took the game longer than
+    // GameStoppedPumpingMs (a scene load), the background timer could move the next packet into
+    // the away queue between the game's "away queue empty" check and its read from the connection,
+    // and the game would handle the packet after it first. Each read also counts as the game being
+    // active, so a long read loop isn't mistaken for the game being away (no false alert).
     internal (int State, int Reason, string Detail)? NextEvent()
-        => _awayEvents.TryDequeue(out var state) ? state : Native.PollEvent();
+    {
+        lock (_pumpLock)
+        {
+            Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
+            return _awayEvents.TryDequeue(out var state) ? state : Native.PollEvent();
+        }
+    }
 
     internal (byte[] Bytes, int Flags, int Channel)? NextPacket()
     {
-        if (!_awayPackets.TryDequeue(out var packet))
-            return Native.Receive();
-        Interlocked.Add(ref _awayBytes, -(packet.Bytes?.Length ?? 0));
-        return packet;
+        lock (_pumpLock)
+        {
+            Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
+            if (!_awayPackets.TryDequeue(out var packet))
+                return Native.Receive();
+            Interlocked.Add(ref _awayBytes, -(packet.Bytes?.Length ?? 0));
+            return packet;
+        }
     }
 
     // Game thread, first pump after being away: reset the alert state and remove the alert.

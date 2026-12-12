@@ -79,9 +79,8 @@ internal static class LauncherModLaunchResultStore
         {
             markerPath ??= AppPaths.AppPrivateLastModLaunchPath;
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(markerPath)));
-            var temporary = markerPath + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(document, JsonOptions));
-            File.Move(temporary, markerPath, overwrite: true);
+            // Flushed to disk before the rename (a fixed ".tmp" without a flush could be torn).
+            AtomicFileWriter.WriteAllText(markerPath, JsonSerializer.Serialize(document, JsonOptions));
         }
         catch (Exception ex) { PatchHelper.Log($"[Mods] Could not persist framework completion: {ex}"); }
     }

@@ -59,7 +59,8 @@ internal static partial class UiScalePatches
         try
         {
             var path = ProjectSettings.GlobalizePath(ConfigPath);
-            File.WriteAllText(path, percent.ToString());
+            // All-or-nothing (no fsync: this can run on every slider step).
+            STS2Mobile.Launcher.AtomicFileWriter.WriteAllText(path, percent.ToString(), durable: false);
         }
         catch (Exception ex)
         {

@@ -57,6 +57,10 @@ internal static class LauncherModSelectionState
     {
         WriteIndented = true,
     };
+    // One load-change-save at a time: the UI thread (toggles) and the launch path (Load, which can
+    // save a legacy migration from a Task.Run) both write this file, and two read-modify-writes at
+    // once lost one change. Monitor locks are re-entrant, so Load -> migration -> Save is fine.
+    private static readonly object Gate = new();
 
     internal static LauncherModPlayMode PlayMode
     {
@@ -169,11 +173,14 @@ internal static class LauncherModSelectionState
 
     internal static void SetPlayMode(LauncherModPlayMode mode)
     {
-        var document = Load();
-        document.PlayMode = mode == LauncherModPlayMode.Vanilla
-            ? VanillaModeName
-            : ModdedModeName;
-        Save(document);
+        lock (Gate)
+        {
+            var document = Load();
+            document.PlayMode = mode == LauncherModPlayMode.Vanilla
+                ? VanillaModeName
+                : ModdedModeName;
+            Save(document);
+        }
     }
 
     internal static void SetModEnabled(string key, bool enabled)
@@ -181,15 +188,24 @@ internal static class LauncherModSelectionState
         if (string.IsNullOrWhiteSpace(key))
             return;
 
-        var document = Load();
-        document.EnabledMods[key] = enabled;
-        Save(document);
+        lock (Gate)
+        {
+            var document = Load();
+            document.EnabledMods[key] = enabled;
+            Save(document);
+        }
     }
 
     internal static LauncherModSelectionDocument Load()
         => Load(AppPaths.AppPrivateModSelectionPath);
 
     internal static LauncherModSelectionDocument Load(string selectionPath, bool persistMigration = true)
+    {
+        lock (Gate)
+            return LoadCore(selectionPath, persistMigration);
+    }
+
+    private static LauncherModSelectionDocument LoadCore(string selectionPath, bool persistMigration)
     {
         try
         {
@@ -253,6 +269,12 @@ internal static class LauncherModSelectionState
 
     internal static void Save(string selectionPath, LauncherModSelectionDocument document)
     {
+        lock (Gate)
+            SaveCore(selectionPath, document);
+    }
+
+    private static void SaveCore(string selectionPath, LauncherModSelectionDocument document)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(selectionPath);
         ArgumentNullException.ThrowIfNull(document);
 
@@ -271,9 +293,13 @@ internal static class LauncherModSelectionState
         if (!string.IsNullOrWhiteSpace(parent))
             Directory.CreateDirectory(parent);
 
-        var tempPath = selectionPath + ".tmp";
-        File.WriteAllText(tempPath, JsonSerializer.Serialize(document, JsonOptions));
-        File.Move(tempPath, selectionPath, overwrite: true);
+        // Unique temp name, flushed to disk, renamed, folder synced. The old fixed ".tmp" without
+        // a flush could leave an empty file after a power cut, which Load reads as "vanilla,
+        // nothing enabled"; the next toggle then saved that and every other choice was gone.
+        new AtomicFileWriter().WriteAllBytes(
+            selectionPath,
+            JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions)
+        );
         document.StoragePath = Path.GetFullPath(selectionPath);
     }
 

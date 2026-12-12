@@ -121,7 +121,7 @@ internal static partial class LanMultiplayerPatcher
                         // Anyone on the network can send this: keep the name short, the port in
                         // range ((ushort)port silently wrapped, so 70000 joined port 4464), and
                         // the list bounded (fake beacons from many addresses added a button each).
-                        var hostname = parts[1].Length > MaxHostnameLength ? parts[1][..MaxHostnameLength] : parts[1];
+                        var hostname = CleanHostname(parts[1]);
                         if (int.TryParse(parts[2], out int port) && port >= MinPort && port <= MaxPort)
                         {
                             lock (_lock)
@@ -286,6 +286,24 @@ internal static partial class LanMultiplayerPatcher
     // Limits for what LAN beacons can put on the join screen.
     private const int MaxHostnameLength = 64;
     private const int MaxLanHosts = 32;
+
+    // A beacon's host name comes from anyone on the network and is shown as a button and
+    // logged: control characters (newlines could forge log lines in bug reports) become spaces,
+    // and it is cut at a whole character (a plain [..64] could split an emoji's two UTF-16
+    // halves, leaving an invalid string).
+    internal static string CleanHostname(string raw)
+    {
+        var text = new StringBuilder(raw.Length);
+        foreach (var c in raw)
+            text.Append(char.IsControl(c) ? ' ' : c);
+        var cleaned = text.ToString().Trim();
+        if (cleaned.Length <= MaxHostnameLength)
+            return cleaned;
+        var cut = MaxHostnameLength;
+        if (char.IsHighSurrogate(cleaned[cut - 1]))
+            cut--;
+        return cleaned[..cut];
+    }
 
     private static void StopHostBeacon()
     {

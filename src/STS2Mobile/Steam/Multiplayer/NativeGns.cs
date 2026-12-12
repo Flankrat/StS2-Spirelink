@@ -81,13 +81,25 @@ internal sealed class NativeGns : IDisposable
         }
     }
 
-    internal int LocalAddressCount() => sts_gns_local_address_count();
+    // The setup calls below also go through Gate and refuse once the context is closed (same
+    // reason as the connection calls further down). A session closed while it was still
+    // connecting (for example during the certificate request) frees the context; without this,
+    // InstallCertificate and the others then wrote into freed memory.
+    internal int LocalAddressCount()
+    {
+        lock (Gate)
+            return _owns ? sts_gns_local_address_count() : 0;
+    }
 
     internal byte[] PublicKey()
     {
         var key = new byte[32];
         var error = new byte[1024];
-        Require(sts_gns_public_key(key, key.Length, error, error.Length), error);
+        lock (Gate)
+        {
+            RequireOpen();
+            Require(sts_gns_public_key(key, key.Length, error, error.Length), error);
+        }
         return key;
     }
 
@@ -95,24 +107,48 @@ internal sealed class NativeGns : IDisposable
     internal void AddAuthority(string certificate)
     {
         var error = new byte[1024];
-        Require(sts_gns_add_ca(certificate, error, error.Length), error);
+        lock (Gate)
+        {
+            RequireOpen();
+            Require(sts_gns_add_ca(certificate, error, error.Length), error);
+        }
     }
 
-    internal void RevokeAuthority(ulong keyId) => sts_gns_revoke_ca(keyId);
+    internal void RevokeAuthority(ulong keyId)
+    {
+        lock (Gate)
+            if (_owns)
+                sts_gns_revoke_ca(keyId);
+    }
 
     // The certificate Steam signed for this session's public key.
     internal void InstallCertificate(byte[] certificate, ulong authority, byte[] signature)
     {
         var error = new byte[1024];
-        Require(sts_gns_install_cert(certificate, certificate.Length, authority, signature, signature.Length, error, error.Length), error);
+        lock (Gate)
+        {
+            RequireOpen();
+            Require(sts_gns_install_cert(certificate, certificate.Length, authority, signature, signature.Length, error, error.Length), error);
+        }
     }
 
     // TURN servers for connections started after this call; relayOnly drops the direct routes.
     internal void SetRelay(RelaySettings relay)
     {
         var error = new byte[1024];
-        Require(sts_gns_set_relay(relay?.Servers ?? "", relay?.Usernames ?? "", relay?.Passwords ?? "",
-            relay?.RelayOnly == true ? 1 : 0, error, error.Length), error);
+        lock (Gate)
+        {
+            RequireOpen();
+            Require(sts_gns_set_relay(relay?.Servers ?? "", relay?.Usernames ?? "", relay?.Passwords ?? "",
+                relay?.RelayOnly == true ? 1 : 0, error, error.Length), error);
+        }
+    }
+
+    // Caller holds Gate.
+    private void RequireOpen()
+    {
+        if (!_owns)
+            throw new InvalidOperationException("The connection is closed.");
     }
 
     // The connection calls below all go through Gate, and do nothing once the context is closed.

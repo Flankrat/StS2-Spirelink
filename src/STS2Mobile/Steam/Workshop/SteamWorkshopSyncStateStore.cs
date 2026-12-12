@@ -119,9 +119,8 @@ internal sealed class SteamWorkshopSyncStateStore
 
         manifest.GeneratedAtUtc = DateTime.UtcNow.ToString("O");
 
-        var tempPath = _manifestPath + ".tmp";
-        File.WriteAllText(tempPath, JsonSerializer.Serialize(manifest, JsonOptions));
-        File.Move(tempPath, _manifestPath, overwrite: true);
+        // Flushed to disk before the rename: a torn manifest made LoadManifest throw at startup.
+        STS2Mobile.Launcher.AtomicFileWriter.WriteAllText(_manifestPath, JsonSerializer.Serialize(manifest, JsonOptions));
     }
 }
 

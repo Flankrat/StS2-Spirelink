@@ -48,10 +48,17 @@ if (-not (Test-Path -LiteralPath (Join-Path $swappyDir "arm64-v8a\libswappy_stat
     }
     # Only the per-ABI library folders go next to Godot's bundled Swappy headers, so Godot's own
     # LICENSE file there is left as it is.
-    $swappyTemp = Join-Path ([IO.Path]::GetTempPath()) "godot-swappy-2025-01-31"
-    Expand-Archive -LiteralPath $swappyZip -DestinationPath $swappyTemp -Force
-    foreach ($abi in "arm64-v8a", "armeabi-v7a", "x86", "x86_64") {
-        Copy-Item -LiteralPath (Join-Path $swappyTemp $abi) -Destination $swappyDir -Recurse -Force
+    # A new, uniquely named folder each time: extracting into a fixed folder that was never
+    # cleared copied any leftover or planted files into thirdparty/ along with the checked zip.
+    $swappyTemp = Join-Path ([IO.Path]::GetTempPath()) ("godot-swappy-" + [Guid]::NewGuid().ToString("N"))
+    try {
+        Expand-Archive -LiteralPath $swappyZip -DestinationPath $swappyTemp
+        foreach ($abi in "arm64-v8a", "armeabi-v7a", "x86", "x86_64") {
+            Copy-Item -LiteralPath (Join-Path $swappyTemp $abi) -Destination $swappyDir -Recurse -Force
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $swappyTemp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 

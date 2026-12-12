@@ -57,7 +57,8 @@ internal static class TouchMode
         _enabled = on;
         try
         {
-            File.WriteAllText(SettingsPath, $"touch_mode={(on ? 1 : 0)}\n");
+            // All-or-nothing, so a crash mid-write can't leave an empty settings file.
+            STS2Mobile.Launcher.AtomicFileWriter.WriteAllText(SettingsPath, $"touch_mode={(on ? 1 : 0)}\n", durable: false);
         }
         catch (Exception e)
         {

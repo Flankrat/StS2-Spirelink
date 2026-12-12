@@ -78,7 +78,8 @@ internal sealed partial class RenderScale : Node
         _loaded = true;
         try
         {
-            File.WriteAllText(PreferencePath, _percent.ToString());
+            // All-or-nothing (no fsync: this can run on every slider step).
+            STS2Mobile.Launcher.AtomicFileWriter.WriteAllText(PreferencePath, _percent.ToString(), durable: false);
         }
         catch (Exception e)
         {

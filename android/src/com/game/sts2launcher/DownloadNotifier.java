@@ -153,7 +153,8 @@ final class DownloadNotifier {
 		manager.createNotificationChannel(channel);
 	}
 
-	private static void askForPermissionOnce(Activity activity) {
+	// Also used by GodotApp.startNativeBuild for the native build's notification.
+	static void askForPermissionOnce(Activity activity) {
 		if (Build.VERSION.SDK_INT < 33 || permissionAsked) {
 			return;
 		}

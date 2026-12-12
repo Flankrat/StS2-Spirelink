@@ -28,12 +28,18 @@ internal static class NativeImageBuilder
             return;
         var thread = new Thread(() =>
         {
+            // A foreground service with a progress notification keeps the build (and its child
+            // processes) going when the player leaves the app; without it Android froze or killed
+            // the app and the build stopped. Same approach as RecompArch's on-phone builds.
+            Notify(() => AndroidGodotAppBridge.NativeBuildStarted("Starting...", TotalSteps));
             try
             {
                 Build(dataDir, log);
+                Notify(() => AndroidGodotAppBridge.NativeBuildFinished(true, ""));
             }
             catch (Exception ex)
             {
+                Notify(() => AndroidGodotAppBridge.NativeBuildFinished(false, "The game still runs normally. " + ex.Message));
                 log($"[Native] building the native image failed: {ex.Message}");
                 try
                 {
@@ -60,8 +66,35 @@ internal static class NativeImageBuilder
         thread.Start();
     }
 
+    // Compile, assemble and link for each assembly: the notification's progress steps.
+    private static int TotalSteps => NativeModeFiles.Assemblies.Count * 3;
+    private static int _stepsDone;
+
+    // Notification calls go to Android only, and a failure there never touches the build.
+    private static void Notify(Action call)
+    {
+        if (!OperatingSystem.IsAndroid())
+            return;
+        try
+        {
+            call();
+        }
+        catch (Exception)
+        {
+            // no notification, the build carries on
+        }
+    }
+
+    // One step of one assembly finished (or is starting): moves the notification's bar.
+    private static void Progress(string text, bool stepFinished)
+    {
+        var done = stepFinished ? Interlocked.Increment(ref _stepsDone) : Volatile.Read(ref _stepsDone);
+        Notify(() => AndroidGodotAppBridge.NativeBuildProgress(text, done, TotalSteps));
+    }
+
     internal static void Build(string dataDir, Action<string> log)
     {
+        Interlocked.Exchange(ref _stepsDone, 0);
         var files = new NativeModeFiles(dataDir);
         var publish = Path.GetDirectoryName(GameRuntimeSlot.FindActiveAndroidAssemblyPath(dataDir))!;
         if (!files.CaptureMatches(publish))
@@ -133,6 +166,7 @@ internal static class NativeImageBuilder
         //    LD_LIBRARY_PATH (marshalling stubs).
         var source = Path.Combine(work, name + ".s");
         log($"[Native] compiling {step} to native code...");
+        Progress($"Compiling {name}", stepFinished: false);
         Run(files, Path.Combine(libraries, "libspirelink-aot-driver.so"),
             new[] { libraries, work + ":" + publish, "--aot=asmonly,outfile=" + source, assembly },
             libraries);
@@ -141,6 +175,7 @@ internal static class NativeImageBuilder
         // 2. Assemble (.s -> .o).
         var objectFile = Path.Combine(work, name + ".o");
         log($"[Native] assembling {step}...");
+        Progress($"Assembling {name}", stepFinished: true);
         Run(files, Path.Combine(libraries, "libspirelink-llvm-mc.so"),
             new[] { "-triple=aarch64-linux-android", "-filetype=obj", "-o", objectFile, source },
             libraries);
@@ -151,12 +186,14 @@ internal static class NativeImageBuilder
         //    multi-call program: under this file name it needs to be told it is ld.lld.
         var code = Path.Combine(staging, name + ".dll.so");
         log($"[Native] linking {step}...");
+        Progress($"Linking {name}", stepFinished: true);
         Run(files, Path.Combine(libraries, "libspirelink-lld.so"),
             new[] { "-flavor", "gnu", "-shared", "--strip-debug", "-o", code, objectFile },
             libraries);
         File.Delete(objectFile);
         RequireOutput(code);
         log($"[Native] {name} done.");
+        Progress($"{name} done", stepFinished: true);
     }
 
     private static readonly object BuildLogGate = new();

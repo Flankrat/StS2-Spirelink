@@ -1714,6 +1714,35 @@ public class GodotApp extends GodotActivity {
         }
     }
 
+    // Called from C# (AndroidGodotAppBridge.NativeBuild*) around native mode's image build, so it
+    // keeps going with a notification when the player leaves the app. See NativeBuildService.
+    public boolean startNativeBuild(String text, int steps) {
+        try {
+            DownloadNotifier.askForPermissionOnce(this);
+            return NativeBuildService.start(this, text, steps);
+        } catch (Throwable t) {
+            // A notification problem must never stop the build itself.
+            Log.w(TAG, "Native build service start failed", t);
+            return false;
+        }
+    }
+
+    public void updateNativeBuild(String text, int done, int steps) {
+        try {
+            NativeBuildService.update(this, text, done, steps);
+        } catch (Throwable t) {
+            Log.w(TAG, "Native build notification update failed", t);
+        }
+    }
+
+    public void finishNativeBuild(boolean ok, String message) {
+        try {
+            NativeBuildService.finish(this, ok, message);
+        } catch (Throwable t) {
+            Log.w(TAG, "Native build service stop failed", t);
+        }
+    }
+
     // Called from C# (AndroidGodotAppBridge.SetMultiplayerKeepAlive) when a Steam multiplayer
     // connection opens / closes. See MultiplayerKeepAliveService.
     // friend: the host's Steam name, shown in the notification. Also makes the one-time battery /

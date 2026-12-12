@@ -21,6 +21,15 @@ internal static class AndroidGodotAppBridge
     internal static void UpdateDownloadNotification(string state, int percent, string text)
         => CallVoid("updateDownloadNotification", state ?? "clear", percent, text ?? "");
 
+    // Native mode's image build: a foreground service with a progress notification (plus a
+    // time-limited wake lock) keeps it going when the player leaves the app, and a short result
+    // notification at the end (GodotApp.startNativeBuild, NativeBuildService.java).
+    internal static void NativeBuildStarted(string text, int steps) => CallVoid("startNativeBuild", text ?? "", steps);
+
+    internal static void NativeBuildProgress(string text, int done, int steps) => CallVoid("updateNativeBuild", text ?? "", done, steps);
+
+    internal static void NativeBuildFinished(bool ok, string message) => CallVoid("finishNativeBuild", ok, message ?? "");
+
     // Foreground service + wake/Wi-Fi locks that keep a multiplayer connection alive in the
     // background (GodotApp.startMultiplayerKeepAlive, MultiplayerKeepAliveService.java).
     // friend: the host's name, shown in the notification.

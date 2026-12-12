@@ -173,6 +173,7 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
         var now = Time.GetTicksUsec();
         var delta = (now - _lastFrameUsec) / 1_000_000.0;
         _lastFrameUsec = now;
+        LogJitIfChanged(now, delta);
         if (!_overlay && !_frameLog)
             return;
         var ms = delta * 1000.0;
@@ -197,6 +198,42 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
                 _logMs.Clear();
                 _sinceLog = 0;
             }
+        }
+    }
+
+    // JIT (first-run compiling) cost, for deciding whether precompiling the game (AOT) is worth
+    // it: every 10 s, if the JIT compiled anything new, logs how many methods and how long it
+    // took in total, plus the frames slower than 50 ms in that window (stutter candidates).
+    private ulong _lastJitLogUsec;
+    private long _lastJitCount;
+    private int _slowFramesSinceJitLog;
+    private bool _jitInfoUnsupported;
+
+    private void LogJitIfChanged(ulong now, double delta)
+    {
+        if (_jitInfoUnsupported)
+            return;
+        try
+        {
+            if (delta > 0.05)
+                _slowFramesSinceJitLog++;
+            if (now - _lastJitLogUsec < 10_000_000)
+                return;
+            _lastJitLogUsec = now;
+            var count = System.Runtime.JitInfo.GetCompiledMethodCount();
+            if (count == _lastJitCount)
+                return;
+            var time = System.Runtime.JitInfo.GetCompilationTime();
+            PatchHelper.Log(string.Format(CultureInfo.InvariantCulture,
+                "[JIT] methods={0} (+{1}) total={2:0} ms, slow frames (>50 ms) in last 10 s: {3}",
+                count, count - _lastJitCount, time.TotalMilliseconds, _slowFramesSinceJitLog));
+            _lastJitCount = count;
+            _slowFramesSinceJitLog = 0;
+        }
+        catch (Exception)
+        {
+            // JitInfo not supported by this runtime: stop asking.
+            _jitInfoUnsupported = true;
         }
     }
 

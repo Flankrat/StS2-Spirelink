@@ -54,7 +54,9 @@ public final class PckHashCacheTest {
 	public void changedPckForcesRehash() throws Exception {
 		File pck = fixture();
 		String first = PckHashCache.sha256(pck, this::countingHash);
-		write(pck, "different contents, different length");
+		// A different length on purpose: the rewrite can land in the same millisecond, and the
+		// cache key is path + size + modified time (+ install marker), like the C# cache's.
+		write(pck, "different contents and a different length than before");
 		String second = PckHashCache.sha256(pck, this::countingHash);
 		assertFalse(first.equals(second));
 		assertEquals(2, pckReads.get());

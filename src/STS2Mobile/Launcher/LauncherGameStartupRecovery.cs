@@ -81,6 +81,8 @@ internal static partial class LauncherGameStartupRecovery
         Native.NativeModeStartup.AtHomeScreen(OS.GetDataDir());
         // Started from the "Slay the Spire 2 (Unofficial)" icon: its notice and sign-in offer.
         Patches.UnofficialGameOverlay.ShowIfDirectLaunch();
+        // The game's own icon (from its .pck) for the "Unofficial" home-screen shortcut.
+        Patches.UnofficialGameIcon.RefreshAtHomeScreen();
         SchedulePostStartupDiagnostics(game, gameNode);
     }
 

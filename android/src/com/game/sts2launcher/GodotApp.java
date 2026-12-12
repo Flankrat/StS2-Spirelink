@@ -1509,6 +1509,26 @@ public class GodotApp extends GodotActivity {
 				? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 				: android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
 			android.content.pm.PackageManager.DONT_KILL_APP);
+		// Plus a home-screen shortcut with the game's own icon (copied from the player's game
+		// files, see UnofficialGameShortcut); Android asks the player to confirm adding it.
+		try {
+			if (enabled) {
+				UnofficialGameShortcut.requestOrEnable(this);
+			} else {
+				UnofficialGameShortcut.disable(this);
+			}
+		} catch (Throwable t) {
+			Log.w(TAG, "Unofficial shortcut update failed", t);
+		}
+	}
+
+	// Called from C# when the game icon file changed (a game update changed the icon).
+	public void refreshUnofficialGameShortcut() {
+		try {
+			UnofficialGameShortcut.refresh(this);
+		} catch (Throwable t) {
+			Log.w(TAG, "Unofficial shortcut refresh failed", t);
+		}
 	}
 
 	// For crash reports: a report is only offered for the build that wrote it.

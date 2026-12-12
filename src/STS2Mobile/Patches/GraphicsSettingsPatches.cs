@@ -199,7 +199,7 @@ internal static class GraphicsSettingsPatches
         // A second home-screen icon that starts straight into the game (UnofficialGameActivity).
         if (OperatingSystem.IsAndroid())
             rows.AddChild(Toggle("\"Slay the Spire 2 (Unofficial)\" icon (opens straight into the game)",
-                AndroidGodotAppBridge.IsUnofficialGameIconEnabled(), AndroidGodotAppBridge.SetUnofficialGameIconEnabled));
+                AndroidGodotAppBridge.IsUnofficialGameIconEnabled(), UnofficialGameIcon.SetEnabled));
         rows.AddChild(Toggle("Performance overlay", PerformanceMonitor.OverlayEnabled, PerformanceMonitor.SetOverlay));
         rows.AddChild(Toggle("Log frame times", PerformanceMonitor.FrameLogEnabled, PerformanceMonitor.SetFrameLog));
         return rows;

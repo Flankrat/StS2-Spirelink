@@ -1,21 +1,27 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Mono.Cecil;
 
 namespace STS2Mobile.Native;
 
-// Where native mode keeps its files, all under the app's user data folder:
-//   native/enabled                the player turned native mode on (Settings > Graphics)
-//   native/capture.request        the next game start should bake its patches (a JIT start)
-//   native/capture/sts2.dll       the baked game assembly (input to the AOT compiler)
-//   native/capture/manifest.json  what was baked
-//   native/capture.done           written last: the capture is complete
-//   native/build/                 the compiler's work folder (.s and .o, deleted as it goes)
-//   native/build.log              output of the last build
-//   aot/sts2.dll + sts2.dll.so    the active pair: baked assembly and its native code. The engine
-//   aot/manifest.json             loads this pair instead of the normal sts2.dll when both exist.
+// Where native mode keeps its files, all under the app's user data folder. <name> is each of
+// Assemblies (the game's sts2 and Godot's GodotSharp):
+//   native/enabled                    the player turned native mode on (Settings > Graphics)
+//   native/capture.request            the next game start should bake its patches (a JIT start)
+//   native/capture/<name>.dll         a baked assembly (input to the AOT compiler)
+//   native/capture/<name>.json        what was baked into it (NativeImageManifest)
+//   native/capture.done               written last: the capture is complete
+//   native/build/                     the compiler's work folder (.s and .o, deleted as it goes)
+//   native/build.log                  output of the last build
+//   aot/<name>.dll + <name>.dll.so    an active pair: baked assembly and its native code. The
+//   aot/<name>.json                   engine loads this pair instead of the normal <name>.dll.
 internal sealed class NativeModeFiles
 {
+    // The assemblies compiled to native code. Both are loaded from the app's assembly folder.
+    internal static readonly IReadOnlyList<string> Assemblies = new[] { "sts2", "GodotSharp" };
+
     internal NativeModeFiles(string dataDir)
     {
         Root = Path.Combine(dataDir, "native");
@@ -26,8 +32,8 @@ internal sealed class NativeModeFiles
     internal string EnabledFlag => Path.Combine(Root, "enabled");
     internal string CaptureRequest => Path.Combine(Root, "capture.request");
     internal string CaptureDirectory => Path.Combine(Root, "capture");
-    internal string CaptureAssembly => Path.Combine(CaptureDirectory, "sts2.dll");
-    internal string CaptureManifest => Path.Combine(CaptureDirectory, "manifest.json");
+    internal string CaptureAssembly(string name) => Path.Combine(CaptureDirectory, name + ".dll");
+    internal string CaptureManifest(string name) => Path.Combine(CaptureDirectory, name + ".json");
     internal string CaptureDone => Path.Combine(Root, "capture.done");
     internal string BuildDirectory => Path.Combine(Root, "build");
     internal string BuildLog => Path.Combine(Root, "build.log");
@@ -41,9 +47,9 @@ internal sealed class NativeModeFiles
 
     internal string Image { get; }
     internal string ImageStaging => Image + ".new";
-    internal string ImageAssembly => Path.Combine(Image, "sts2.dll");
-    internal string ImageCode => Path.Combine(Image, "sts2.dll.so");
-    internal string ImageManifest => Path.Combine(Image, "manifest.json");
+    internal string ImageAssembly(string name) => Path.Combine(Image, name + ".dll");
+    internal string ImageCode(string name) => Path.Combine(Image, name + ".dll.so");
+    internal string ImageManifest(string name) => Path.Combine(Image, name + ".json");
 
     internal bool Enabled => File.Exists(EnabledFlag);
 
@@ -56,12 +62,19 @@ internal sealed class NativeModeFiles
             File.Delete(EnabledFlag);
     }
 
-    internal bool ImageComplete => File.Exists(ImageAssembly) && File.Exists(ImageCode) && File.Exists(ImageManifest);
+    internal bool ImageComplete => Assemblies.All(name =>
+        File.Exists(ImageAssembly(name)) && File.Exists(ImageCode(name)) && File.Exists(ImageManifest(name)));
 
-    // A finished capture that still matches the installed game and this Spirelink build.
-    internal bool CaptureMatches(string sourceMvid) =>
-        File.Exists(CaptureDone) && File.Exists(CaptureAssembly) && File.Exists(CaptureManifest)
-        && NativeImageManifest.Read(CaptureManifest).MatchesCurrentBuild(sourceMvid);
+    // The image was made from the assemblies now in publishDir by this Spirelink build.
+    internal bool ImageMatches(string publishDir) =>
+        ImageComplete && Assemblies.All(name => NativeImageManifest.Read(ImageManifest(name))
+            .MatchesCurrentBuild(ReadMvid(Path.Combine(publishDir, name + ".dll"))));
+
+    // A finished capture that still matches the assemblies in publishDir and this build.
+    internal bool CaptureMatches(string publishDir) =>
+        File.Exists(CaptureDone) && Assemblies.All(name =>
+            File.Exists(CaptureAssembly(name)) && File.Exists(CaptureManifest(name))
+            && NativeImageManifest.Read(CaptureManifest(name)).MatchesCurrentBuild(ReadMvid(Path.Combine(publishDir, name + ".dll"))));
 
     internal void RemoveImage()
     {

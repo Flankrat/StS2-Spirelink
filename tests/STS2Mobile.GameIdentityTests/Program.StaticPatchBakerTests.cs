@@ -26,10 +26,12 @@ internal static partial class Program
         {
             // Capture while patching the original fixture.
             var original = Assembly.LoadFrom(fixturePath);
-            NativeImagePatches.StartCapture(fixturePath, message => Console.WriteLine(message));
+            NativeImagePatches.StartCapture(directory, new[] { "BakeFixture" }, message => Console.WriteLine(message));
             PatchFixture(harmony, original);
-            var bakedPath = Path.Combine(directory, "baked", "BakeFixture.dll");
-            var manifest = NativeImagePatches.WriteCapture(bakedPath, Path.Combine(directory, "manifest.json"));
+            var files = new NativeModeFiles(Path.Combine(directory, "data"));
+            Directory.CreateDirectory(files.CaptureDirectory);
+            var bakedPath = files.CaptureAssembly("BakeFixture");
+            var manifest = NativeImagePatches.WriteCapture(files).Single();
             Require(manifest.Baked.Count == 2, $"expected 2 baked methods, got {manifest.Baked.Count}: {string.Join("; ", manifest.Skipped)}");
             Require(manifest.Skipped.Count == 0, "skipped: " + string.Join("; ", manifest.Skipped));
             // Stop capturing first: unpatching rebuilds the bodies without patches.
@@ -43,8 +45,9 @@ internal static partial class Program
             Require(CallName(baked) == "patched", $"baked Name() = {CallName(baked)}");
 
             // Native run: the same patches are recognised as compiled in and not applied again.
-            NativeImagePatches.EnableBakedSkip(NativeImageManifest.Read(Path.Combine(directory, "manifest.json")),
-                baked.ManifestModule.ModuleVersionId, message => Console.WriteLine(message));
+            NativeImagePatches.EnableBakedSkip(new[] { NativeImageManifest.Read(files.CaptureManifest("BakeFixture")) },
+                message => Console.WriteLine(message));
+            Require(NativeImagePatches.IsNative("BakeFixture"), "the baked fixture is not recognised as native");
             PatchFixture(harmony, baked);
             Require(CallValue(baked) == 502, $"re-patched baked Value(1) = {CallValue(baked)}, expected 502 (patch applied twice?)");
             Require(CallName(baked) == "patched", "re-patched baked Name()");

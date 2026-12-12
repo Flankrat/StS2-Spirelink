@@ -8,14 +8,14 @@ using STS2Mobile.Launcher;
 
 namespace STS2Mobile.Native;
 
-// Compiles the captured (baked) game assembly to native code on the phone, in three programs
-// shipped in the APK's native library folder:
-//   1. libspirelink-aot-driver.so: Mono's AOT compiler, sts2.dll -> sts2.s (assembly text)
-//   2. libspirelink-llvm-mc.so:    LLVM assembler, sts2.s -> sts2.o
-//   3. libspirelink-lld.so:        LLVM linker, sts2.o -> sts2.dll.so (what Mono loads)
-// The result is installed as the active pair in <user data>/aot, used from the next game start.
-// Takes about two minutes and ~1 GB of free space while it runs (the .s and .o are deleted as
-// soon as the next step has used them).
+// Compiles the captured (baked) assemblies (NativeModeFiles.Assemblies) to native code on the
+// phone, one after the other, with three programs shipped in the APK's native library folder:
+//   1. libspirelink-aot-driver.so: Mono's AOT compiler, <name>.dll -> <name>.s (assembly text)
+//   2. libspirelink-llvm-mc.so:    LLVM assembler, <name>.s -> <name>.o
+//   3. libspirelink-lld.so:        LLVM linker, <name>.o -> <name>.dll.so (what Mono loads)
+// The result is installed as the active pairs in <user data>/aot, used from the next game start.
+// Takes a few minutes and ~1 GB of free space while it runs (each .s and .o is deleted as soon
+// as the next step has used it).
 internal static class NativeImageBuilder
 {
     private static int _running;
@@ -63,8 +63,7 @@ internal static class NativeImageBuilder
     {
         var files = new NativeModeFiles(dataDir);
         var publish = Path.GetDirectoryName(GameRuntimeSlot.FindActiveAndroidAssemblyPath(dataDir))!;
-        var sourceMvid = NativeModeFiles.ReadMvid(Path.Combine(publish, "sts2.dll"));
-        if (!files.CaptureMatches(sourceMvid))
+        if (!files.CaptureMatches(publish))
             throw new InvalidOperationException("no finished capture for the installed game and this Spirelink build");
 
         var libraries = RuntimeLibraryDirectory();
@@ -73,45 +72,58 @@ internal static class NativeImageBuilder
             Directory.Delete(work, recursive: true);
         Directory.CreateDirectory(work);
         File.Delete(files.BuildLog);
-        var assembly = Path.Combine(work, "sts2.dll");
-        File.Copy(files.CaptureAssembly, assembly);
-        var started = Stopwatch.StartNew();
-
-        // 1. AOT compile. The work folder comes first on the assembly path, so the baked sts2.dll
-        //    is the one the compiler sees; everything else comes from the game's assembly folder.
-        //    The runtime's component libraries must be on LD_LIBRARY_PATH (marshalling stubs).
-        var source = Path.Combine(work, "sts2.s");
-        log("[Native] compiling the game to native code (1/3)...");
-        Run(files, Path.Combine(libraries, "libspirelink-aot-driver.so"),
-            new[] { libraries, work + ":" + publish, "--aot=asmonly,outfile=" + source, assembly },
-            libraries);
-        RequireOutput(source);
-
-        // 2. Assemble.
-        var objectFile = Path.Combine(work, "sts2.o");
-        log("[Native] assembling (2/3)...");
-        Run(files, Path.Combine(libraries, "libspirelink-llvm-mc.so"),
-            new[] { "-triple=aarch64-linux-android", "-filetype=obj", "-o", objectFile, source },
-            libraries);
-        File.Delete(source);
-        RequireOutput(objectFile);
-
-        // 3. Link into the library Mono loads, in a staging folder next to the active one.
-        log("[Native] linking (3/3)...");
         var staging = files.ImageStaging;
         if (Directory.Exists(staging))
             Directory.Delete(staging, recursive: true);
         Directory.CreateDirectory(staging);
-        // lld is a multi-call program: under this file name it needs to be told it is ld.lld.
-        Run(files, Path.Combine(libraries, "libspirelink-lld.so"),
-            new[] { "-flavor", "gnu", "-shared", "--strip-debug", "-o", Path.Combine(staging, "sts2.dll.so"), objectFile },
-            libraries);
-        File.Delete(objectFile);
-        RequireOutput(Path.Combine(staging, "sts2.dll.so"));
+        // All baked copies go in the work folder first: it comes first on the assembly path, so
+        // the compiler sees the baked versions; everything else comes from the assembly folder.
+        foreach (var name in NativeModeFiles.Assemblies)
+            File.Copy(files.CaptureAssembly(name), Path.Combine(work, name + ".dll"));
+        var started = Stopwatch.StartNew();
 
-        // Install: the assembly and manifest go with the code, then the folder is swapped in.
-        File.Move(assembly, Path.Combine(staging, "sts2.dll"));
-        File.Copy(files.CaptureManifest, Path.Combine(staging, "manifest.json"));
+        var count = NativeModeFiles.Assemblies.Count;
+        for (var i = 0; i < count; i++)
+        {
+            var name = NativeModeFiles.Assemblies[i];
+            var assembly = Path.Combine(work, name + ".dll");
+            var step = $"{name}, {i + 1}/{count}";
+
+            // 1. AOT compile (assembly -> .s). The runtime's component libraries must be on
+            //    LD_LIBRARY_PATH (marshalling stubs).
+            var source = Path.Combine(work, name + ".s");
+            log($"[Native] compiling {step} to native code...");
+            Run(files, Path.Combine(libraries, "libspirelink-aot-driver.so"),
+                new[] { libraries, work + ":" + publish, "--aot=asmonly,outfile=" + source, assembly },
+                libraries);
+            RequireOutput(source);
+
+            // 2. Assemble (.s -> .o).
+            var objectFile = Path.Combine(work, name + ".o");
+            log($"[Native] assembling {step}...");
+            Run(files, Path.Combine(libraries, "libspirelink-llvm-mc.so"),
+                new[] { "-triple=aarch64-linux-android", "-filetype=obj", "-o", objectFile, source },
+                libraries);
+            File.Delete(source);
+            RequireOutput(objectFile);
+
+            // 3. Link into the library Mono loads (.o -> .dll.so), in the staging folder. lld is a
+            //    multi-call program: under this file name it needs to be told it is ld.lld.
+            var code = Path.Combine(staging, name + ".dll.so");
+            log($"[Native] linking {step}...");
+            Run(files, Path.Combine(libraries, "libspirelink-lld.so"),
+                new[] { "-flavor", "gnu", "-shared", "--strip-debug", "-o", code, objectFile },
+                libraries);
+            File.Delete(objectFile);
+            RequireOutput(code);
+        }
+
+        // Install: each assembly and manifest goes with its code, then the folder is swapped in.
+        foreach (var name in NativeModeFiles.Assemblies)
+        {
+            File.Move(Path.Combine(work, name + ".dll"), Path.Combine(staging, name + ".dll"));
+            File.Copy(files.CaptureManifest(name), Path.Combine(staging, name + ".json"));
+        }
         files.RemoveImage();
         Directory.Move(staging, files.Image);
         Directory.Delete(work, recursive: true);

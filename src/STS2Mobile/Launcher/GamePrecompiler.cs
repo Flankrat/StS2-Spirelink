@@ -69,6 +69,14 @@ internal static class GamePrecompiler
     private static void CompileAssembly(Assembly assembly)
     {
         var name = assembly.GetName().Name;
+        // Native mode: this assembly's code is already compiled ahead of time on this phone, so
+        // walking it here would only cost CPU during startup.
+        if (Native.NativeImagePatches.IsNative(name))
+        {
+            PatchHelper.Log($"[Precompile] {name}: skipped, running on the native image");
+            return;
+        }
+
         var clock = Stopwatch.StartNew();
         int compiled = 0, skipped = 0, failed = 0;
         PatchHelper.Log($"[Precompile] {name}: starting");

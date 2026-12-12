@@ -27,7 +27,8 @@ internal static class NativeImageActivation
                 return;
             }
 
-            var sourceMvid = NativeModeFiles.ReadMvid(activeAssemblyPath);
+            // The native-mode assemblies all sit in the active assembly folder.
+            var publish = Path.GetDirectoryName(activeAssemblyPath)!;
             if (File.Exists(files.ImageStale))
             {
                 // A patch was missing from the image: capture again from scratch.
@@ -39,7 +40,7 @@ internal static class NativeImageActivation
 
             if (files.ImageComplete)
             {
-                if (NativeImageManifest.Read(files.ImageManifest).MatchesCurrentBuild(sourceMvid))
+                if (files.ImageMatches(publish))
                 {
                     log("[Native] native image is current; this start uses it.");
                     return;
@@ -49,7 +50,7 @@ internal static class NativeImageActivation
             }
 
             files.RemoveImage();
-            if (files.CaptureMatches(sourceMvid))
+            if (files.CaptureMatches(publish))
             {
                 log("[Native] a capture is waiting to be compiled; it is built in the background during this start.");
                 return;

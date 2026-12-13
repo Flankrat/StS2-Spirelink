@@ -169,6 +169,15 @@ final class NativeCrashCollector {
 					frames.put(frame);
 				}
 				json.put("frames", frames);
+				// The same frames in the log, for debugging over adb (library file names only).
+				Log.i(TAG, "Native crash " + exit.getTimestamp() + ": " + tombstone.signalName + " in "
+					+ tombstone.threadName + ", abort: " + tombstone.abortMessage);
+				for (int i = 0; i < tombstone.frames.size() && i < 24; i++) {
+					TombstoneParser.Frame f = tombstone.frames.get(i);
+					Log.i(TAG, "Native crash frame #" + i + " "
+						+ (f.fileName == null ? "?" : new File(f.fileName).getName()) + "+" + hex(f.relPc)
+						+ " " + (f.functionName == null ? "" : f.functionName + "+" + f.functionOffset));
+				}
 				JSONArray logs = new JSONArray();
 				int start = 0;
 				List<TombstoneParser.LogLine> lines = tombstone.logs;

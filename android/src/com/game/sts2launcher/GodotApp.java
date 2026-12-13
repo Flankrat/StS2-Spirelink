@@ -1505,7 +1505,9 @@ public class GodotApp extends GodotActivity {
 	// files, see UnofficialGameShortcut); the app-drawer entry with Spirelink's generic icon
 	// (the UnofficialGameLauncher alias) is only the fallback for launchers that can't pin.
 	private static final String UNOFFICIAL_ICON_PREF = "unofficial_game_icon_enabled";
-	private static final String UNOFFICIAL_SHORTCUT_OFFERED_PREF = "unofficial_game_shortcut_offered";
+	// v2: the first version marked it offered after one try, which an app restart could cut short.
+	private static final String UNOFFICIAL_SHORTCUT_OFFERED_PREF = "unofficial_game_shortcut_offered_v2";
+	private static final String UNOFFICIAL_SHORTCUT_OFFERS_PREF = "unofficial_game_shortcut_offers";
 
 	public boolean isUnofficialGameIconEnabled() {
 		android.content.SharedPreferences prefs = getSharedPreferences("sts2mobile", MODE_PRIVATE);
@@ -1533,7 +1535,9 @@ public class GodotApp extends GodotActivity {
 		}
 		// DONT_KILL_APP: toggling it must not end the game.
 		getPackageManager().setComponentEnabledSetting(
-			new android.content.ComponentName(this, getPackageName() + ".UnofficialGameLauncher"),
+			// The alias is named after the code's package (com.game.sts2launcher), which is not
+			// the app's ID (getPackageName()).
+			new android.content.ComponentName(this, UnofficialGameActivity.class.getPackage().getName() + ".UnofficialGameLauncher"),
 			enabled && !shortcut
 				? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 				: android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
@@ -1559,11 +1563,19 @@ public class GodotApp extends GodotActivity {
 			if (!UnofficialGameShortcut.canPin(this)) {
 				return;
 			}
-			prefs.edit().putBoolean(UNOFFICIAL_SHORTCUT_OFFERED_PREF, true).apply();
-			if (!UnofficialGameShortcut.isPinned(this)) {
-				Log.i(TAG, "Unofficial shortcut: offering it once");
-				setUnofficialGameIconEnabled(true);
+			// Offered at most twice, and never again once it's on the home screen: Android doesn't
+			// say whether the player saw the box (it closes if the app restarts underneath it).
+			if (UnofficialGameShortcut.isPinned(this)) {
+				prefs.edit().putBoolean(UNOFFICIAL_SHORTCUT_OFFERED_PREF, true).apply();
+				return;
 			}
+			int offers = prefs.getInt(UNOFFICIAL_SHORTCUT_OFFERS_PREF, 0) + 1;
+			prefs.edit()
+				.putInt(UNOFFICIAL_SHORTCUT_OFFERS_PREF, offers)
+				.putBoolean(UNOFFICIAL_SHORTCUT_OFFERED_PREF, offers >= 2)
+				.apply();
+			Log.i(TAG, "Unofficial shortcut: offering it (" + offers + " of 2)");
+			setUnofficialGameIconEnabled(true);
 		} catch (Throwable t) {
 			Log.w(TAG, "Unofficial shortcut offer failed", t);
 		}

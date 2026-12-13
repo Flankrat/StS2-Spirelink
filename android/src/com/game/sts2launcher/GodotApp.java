@@ -1500,31 +1500,72 @@ public class GodotApp extends GodotActivity {
 		RefreshRateController.apply(this, fps);
 	}
 
-	// The "Slay the Spire 2 (Unofficial)" home-screen icon (UnofficialGameActivity), switched
-	// on and off from Settings > Graphics. DONT_KILL_APP: toggling it must not end the game.
+	// The "Slay the Spire 2 (Unofficial)" icon, switched on and off from Settings > Graphics.
+	// It is a home-screen shortcut with the game's own icon (copied from the player's game
+	// files, see UnofficialGameShortcut); the app-drawer entry with Spirelink's generic icon
+	// (the UnofficialGameLauncher alias) is only the fallback for launchers that can't pin.
+	private static final String UNOFFICIAL_ICON_PREF = "unofficial_game_icon_enabled";
+	private static final String UNOFFICIAL_SHORTCUT_OFFERED_PREF = "unofficial_game_shortcut_offered";
+
 	public boolean isUnofficialGameIconEnabled() {
+		android.content.SharedPreferences prefs = getSharedPreferences("sts2mobile", MODE_PRIVATE);
+		if (prefs.contains(UNOFFICIAL_ICON_PREF)) {
+			return prefs.getBoolean(UNOFFICIAL_ICON_PREF, false);
+		}
+		// Before the setting was stored: it switched UnofficialGameActivity itself on and off.
 		int state = getPackageManager().getComponentEnabledSetting(
 			new android.content.ComponentName(this, UnofficialGameActivity.class));
 		return state == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
 	}
 
 	public void setUnofficialGameIconEnabled(boolean enabled) {
-		getPackageManager().setComponentEnabledSetting(
-			new android.content.ComponentName(this, UnofficialGameActivity.class),
-			enabled
-				? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-				: android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
-			android.content.pm.PackageManager.DONT_KILL_APP);
-		// Plus a home-screen shortcut with the game's own icon (copied from the player's game
-		// files, see UnofficialGameShortcut); Android asks the player to confirm adding it.
+		getSharedPreferences("sts2mobile", MODE_PRIVATE).edit().putBoolean(UNOFFICIAL_ICON_PREF, enabled).apply();
+		// Android asks the player to confirm adding the shortcut.
+		boolean shortcut = false;
 		try {
 			if (enabled) {
-				UnofficialGameShortcut.requestOrEnable(this);
+				shortcut = UnofficialGameShortcut.requestOrEnable(this);
 			} else {
 				UnofficialGameShortcut.disable(this);
 			}
 		} catch (Throwable t) {
 			Log.w(TAG, "Unofficial shortcut update failed", t);
+		}
+		// DONT_KILL_APP: toggling it must not end the game.
+		getPackageManager().setComponentEnabledSetting(
+			new android.content.ComponentName(this, getPackageName() + ".UnofficialGameLauncher"),
+			enabled && !shortcut
+				? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+				: android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+			android.content.pm.PackageManager.DONT_KILL_APP);
+	}
+
+	// Called from C# at the main menu: offers the shortcut once, by itself, so players don't
+	// have to find the setting (Android shows its own "Add to home screen?" box).
+	public void offerUnofficialGameShortcutOnce() {
+		try {
+			android.content.SharedPreferences prefs = getSharedPreferences("sts2mobile", MODE_PRIVATE);
+			if (prefs.getBoolean(UNOFFICIAL_SHORTCUT_OFFERED_PREF, false)) {
+				return;
+			}
+			// Turned on with an older version (the drawer entry, which is now off by default):
+			// carry it over, as the shortcut or, where that can't be made, the drawer entry.
+			if (!prefs.contains(UNOFFICIAL_ICON_PREF) && isUnofficialGameIconEnabled()) {
+				prefs.edit().putBoolean(UNOFFICIAL_SHORTCUT_OFFERED_PREF, true).apply();
+				Log.i(TAG, "Unofficial shortcut: carrying over the icon setting from an older version");
+				setUnofficialGameIconEnabled(true);
+				return;
+			}
+			if (!UnofficialGameShortcut.canPin(this)) {
+				return;
+			}
+			prefs.edit().putBoolean(UNOFFICIAL_SHORTCUT_OFFERED_PREF, true).apply();
+			if (!UnofficialGameShortcut.isPinned(this)) {
+				Log.i(TAG, "Unofficial shortcut: offering it once");
+				setUnofficialGameIconEnabled(true);
+			}
+		} catch (Throwable t) {
+			Log.w(TAG, "Unofficial shortcut offer failed", t);
 		}
 	}
 

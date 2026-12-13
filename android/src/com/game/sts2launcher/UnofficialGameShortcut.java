@@ -25,8 +25,8 @@ import java.util.List;
  * game's icon can only appear on a pinned shortcut, which Android lets an app create with a
  * bitmap made at runtime. Android asks the player to confirm adding it.
  *
- * <p>The shortcut opens UnofficialGameActivity, like the app-drawer entry the same setting
- * turns on (that entry keeps Spirelink's own generic icon).
+ * <p>The shortcut opens UnofficialGameActivity. The app-drawer entry (UnofficialGameLauncher,
+ * with Spirelink's generic icon) is only turned on where the shortcut can't be made.
  */
 final class UnofficialGameShortcut {
 	private static final String TAG = "STS2Mobile";
@@ -105,6 +105,18 @@ final class UnofficialGameShortcut {
 		} catch (RuntimeException e) {
 			Log.w(TAG, "Unofficial shortcut icon could not be updated", e);
 		}
+	}
+
+	/** The launcher can pin shortcuts and the game's icon has been copied. */
+	static boolean canPin(Context context) {
+		ShortcutManager manager = manager(context);
+		return manager != null && manager.isRequestPinShortcutSupported()
+			&& new File(context.getFilesDir(), ICON_FILE).isFile();
+	}
+
+	static boolean isPinned(Context context) {
+		ShortcutManager manager = manager(context);
+		return manager != null && isPinned(manager);
 	}
 
 	private static ShortcutManager manager(Context context) {

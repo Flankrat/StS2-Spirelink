@@ -65,7 +65,9 @@ public final class UnofficialGameActivity extends Activity {
 				android.app.ActivityManager.RecentTaskInfo info = task.getTaskInfo();
 				android.content.ComponentName top = info.topActivity;
 				// Only a live task: recents keep tasks whose process has already ended.
-				if (info.isRunning && top != null && !top.getClassName().equals(getClass().getName())) {
+				// Not this activity's own task, whether started directly or through the
+				// UnofficialGameLauncher alias (its tasks name the alias).
+				if (info.isRunning && top != null && !top.getClassName().contains("UnofficialGame")) {
 					task.moveToFront();
 					return true;
 				}

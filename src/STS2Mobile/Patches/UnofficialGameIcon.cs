@@ -55,12 +55,16 @@ internal static class UnofficialGameIcon
     }
 
     // At the game's main menu: keep the copy current, and give a pinned shortcut a changed icon.
-    internal static void RefreshAtHomeScreen()
+    // offerShortcut: also offer the shortcut, once ever (Android's "Add to home screen?" box);
+    // not while the native build's waiting screen is up, since the game restarts after it.
+    internal static void RefreshAtHomeScreen(bool offerShortcut)
     {
         if (!OperatingSystem.IsAndroid())
             return;
         if (Refresh() && AndroidGodotAppBridge.IsUnofficialGameIconEnabled())
             AndroidGodotAppBridge.RefreshUnofficialGameShortcut();
+        if (offerShortcut)
+            AndroidGodotAppBridge.OfferUnofficialGameShortcutOnce();
     }
 
     // The Settings toggle: copy the icon first, so turning it on can add the shortcut right away.

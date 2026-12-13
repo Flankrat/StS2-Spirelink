@@ -176,6 +176,7 @@ internal static class AndroidGodotAppBridge
         );
 
     internal static void SetUnofficialGameIconEnabled(bool enabled) => CallVoid("setUnofficialGameIconEnabled", enabled);
+    internal static void OfferUnofficialGameShortcutOnce() => CallVoid("offerUnofficialGameShortcutOnce");
 
     // The game icon file changed: a pinned "Unofficial" shortcut gets the new icon.
     internal static void RefreshUnofficialGameShortcut() => CallVoid("refreshUnofficialGameShortcut");

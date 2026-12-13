@@ -79,23 +79,34 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
-    <!-- Native mode's second home-screen icon: opens the launcher and starts the game by
-         itself. Disabled until the player turns it on (GodotApp.setUnofficialGameIconEnabled). -->
+    <!-- "Slay the Spire 2 (Unofficial)": starts the game straight away. Opened by the pinned
+         home-screen shortcut with the game's own icon (UnofficialGameShortcut), so it is always
+         enabled; it has no app-drawer entry of its own. -->
     <activity
       android:name=".UnofficialGameActivity"
       android:label="Slay the Spire 2 (Unofficial)"
       android:icon="@drawable/ic_launcher"
       android:theme="@android:style/Theme.Translucent.NoTitleBar"
-      android:enabled="false"
-      android:exported="true"
+      android:exported="false"
       android:excludeFromRecents="true"
       android:noHistory="true"
+    />
+    <!-- Its app-drawer entry, with Spirelink's generic icon (drawer icons can only come from the
+         APK). Only turned on where the shortcut can't be made: a launcher that can't pin
+         shortcuts (GodotApp.setUnofficialGameIconEnabled). -->
+    <activity-alias
+      android:name=".UnofficialGameLauncher"
+      android:targetActivity=".UnofficialGameActivity"
+      android:label="Slay the Spire 2 (Unofficial)"
+      android:icon="@drawable/ic_launcher"
+      android:enabled="false"
+      android:exported="true"
     >
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
-    </activity>
+    </activity-alias>
     <activity
       android:name=".GodotApp"
       android:label="StS2 Spirelink"

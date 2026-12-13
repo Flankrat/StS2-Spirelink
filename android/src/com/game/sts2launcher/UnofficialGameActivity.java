@@ -78,27 +78,49 @@ public final class UnofficialGameActivity extends Activity {
 
 	// The fast path. False when it doesn't apply (the launcher is used instead).
 	private boolean tryStartGameDirectly() {
+		String attemptId = writeLaunchRequest(this);
+		if (attemptId == null) {
+			return false;
+		}
+		writeFile(DIRECT_LAUNCH_SESSION, "ok");
+		Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+		if (intent == null) {
+			return false;
+		}
+		// As GodotApp.startRestartTarget: a fresh task, without the launcher's boot animation.
+		intent.putExtra(AndroidBootTransitionPolicy.SKIP_INTENT_EXTRA, true);
+		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+		startActivity(intent);
+		Log.i(TAG, "Unofficial game icon: starting the game directly (attempt " + attemptId + ")");
+		return true;
+	}
+
+	// Writes the same request the launcher's Play button writes (LauncherRestartRequest.cs), so
+	// the next app start goes straight into the game. Also used by GodotApp.restartIntoGame
+	// after the native build. Returns the attempt id, or null when it doesn't apply.
+	static String writeLaunchRequest(android.content.Context context) {
 		try {
-			SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+			SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 			long now = System.currentTimeMillis();
 			// A launch is already on its way: don't start a second one.
 			if (AndroidLaunchRestartStore.isUnconsumed(prefs.getString(AndroidLaunchRestartStore.KEY, ""), now)) {
-				return false;
+				return null;
 			}
 
 			// What the last successful launch authorized, and the runtime pack installed now.
-			String branch = readSelectedBranch();
-			JSONObject evidence = new JSONObject(readText(new File(getFilesDir(),
+			File filesDir = context.getFilesDir();
+			String branch = readSelectedBranch(filesDir);
+			JSONObject evidence = new JSONObject(readText(new File(filesDir,
 				LauncherArtifactLayout.CURRENT_RUNTIME_SLOT_EVIDENCE)));
 			JSONObject manifest = new JSONObject(readText(new File(
-				LauncherArtifactLayout.runtimePackDirectory(getFilesDir(), branch),
+				LauncherArtifactLayout.runtimePackDirectory(filesDir, branch),
 				LauncherArtifactLayout.RUNTIME_PACK_COMPATIBILITY_MANIFEST)));
 			String gameIdentityId = evidence.optString("gameIdentityId", "");
 			String generation = evidence.optString("installGeneration", "");
 			String packId = manifest.optString("packId", "");
 			if (gameIdentityId.isEmpty() || generation.isEmpty() || packId.isEmpty()
 				|| !gameIdentityId.equals(manifest.optString("gameIdentityId", ""))) {
-				return false;
+				return null;
 			}
 
 			// The same request the launcher's Play button writes (LauncherRestartRequest.cs).
@@ -115,30 +137,19 @@ public final class UnofficialGameActivity extends Activity {
 				.put("state", "pending");
 			AndroidLaunchRestartStore.validate(request.toString(), now);
 			if (!prefs.edit().putString(AndroidLaunchRestartStore.KEY, request.toString()).commit()) {
-				return false;
+				return null;
 			}
-
-			writeFile(DIRECT_LAUNCH_SESSION, "ok");
-			Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
-			if (intent == null) {
-				return false;
-			}
-			// As GodotApp.startRestartTarget: a fresh task, without the launcher's boot animation.
-			intent.putExtra(AndroidBootTransitionPolicy.SKIP_INTENT_EXTRA, true);
-			intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-			startActivity(intent);
-			Log.i(TAG, "Unofficial game icon: starting the game directly (attempt " + request.getString("attemptId") + ")");
-			return true;
+			return request.getString("attemptId");
 		} catch (Exception error) {
-			// Missing or unreadable evidence: the launcher path below handles it.
-			Log.i(TAG, "Unofficial game icon: direct start not possible, opening the launcher: " + error.getMessage());
-			return false;
+			// Missing or unreadable evidence: the caller falls back to the launcher.
+			Log.i(TAG, "Direct game start not possible, using the launcher: " + error.getMessage());
+			return null;
 		}
 	}
 
-	private String readSelectedBranch() {
+	private static String readSelectedBranch(File filesDir) {
 		try {
-			String branch = readText(LauncherArtifactLayout.selectedBranchFile(getFilesDir())).trim();
+			String branch = readText(LauncherArtifactLayout.selectedBranchFile(filesDir)).trim();
 			return branch.isEmpty() ? "public" : branch;
 		} catch (Exception error) {
 			return "public";

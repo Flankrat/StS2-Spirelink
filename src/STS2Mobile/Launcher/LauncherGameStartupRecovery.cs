@@ -78,9 +78,13 @@ internal static partial class LauncherGameStartupRecovery
             return;
 
         // Native mode: every startup patch is applied by now (some only once the game starts).
-        Native.NativeModeStartup.AtHomeScreen(OS.GetDataDir());
+        // If that starts the native build, the player waits for it on a screen over the menu and
+        // the game restarts into native mode; the icon's notice is left for that restarted start.
+        if (Native.NativeModeStartup.AtHomeScreen(OS.GetDataDir()))
+            Native.NativeBuildScreen.Show();
         // Started from the "Slay the Spire 2 (Unofficial)" icon: its notice and sign-in offer.
-        Patches.UnofficialGameOverlay.ShowIfDirectLaunch();
+        else
+            Patches.UnofficialGameOverlay.ShowIfDirectLaunch();
         // The game's own icon (from its .pck) for the "Unofficial" home-screen shortcut.
         Patches.UnofficialGameIcon.RefreshAtHomeScreen();
         SchedulePostStartupDiagnostics(game, gameNode);

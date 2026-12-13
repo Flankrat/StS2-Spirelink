@@ -1829,6 +1829,14 @@ public class GodotApp extends GodotActivity {
         restartWithIntent(intent);
     }
 
+    // After the native build: restart straight into the game (now on the native image), the
+    // way the Unofficial icon starts it. Falls back to the launcher if that can't be done.
+    public void restartIntoGame() {
+        String attemptId = UnofficialGameActivity.writeLaunchRequest(this);
+        Log.i(TAG, "Restarting into the game after the native build" + (attemptId == null ? " (via the launcher)" : " (attempt " + attemptId + ")"));
+        restartApp();
+    }
+
     private void restartWithIntent(Intent intent) {
         startRestartTarget(intent);
         Runtime.getRuntime().exit(0);

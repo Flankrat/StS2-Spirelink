@@ -14,6 +14,8 @@ internal static class AndroidGodotAppBridge
     private const string WrapMethod = "wrap";
 
     internal static void RestartApp() => CallVoid("restartApp");
+    // Restart straight into the game (as the Unofficial icon starts it), e.g. after the native build.
+    internal static void RestartIntoGame() => CallVoid("restartIntoGame");
 
     // Shows, updates or removes the Android download notification.
     // state: progress, paused, done, failed or clear (see DownloadNotifier.java);

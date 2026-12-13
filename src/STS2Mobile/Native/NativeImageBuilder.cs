@@ -21,6 +21,13 @@ internal static class NativeImageBuilder
 {
     private static int _running;
 
+    // The waiting screen (NativeBuildScreen) follows the build through these; both are raised on
+    // the build's own threads. Progress: text, steps done, total steps. Finished: ok, message.
+    internal static event Action<string, int, int> ProgressChanged;
+    internal static event Action<bool, string> Finished;
+
+    internal static bool Running => Volatile.Read(ref _running) == 1;
+
     // Starts a build on a background thread unless one is already running.
     internal static void StartInBackground(string dataDir, Action<string> log)
     {
@@ -32,13 +39,17 @@ internal static class NativeImageBuilder
             // processes) going when the player leaves the app; without it Android froze or killed
             // the app and the build stopped. Same approach as RecompArch's on-phone builds.
             Notify(() => AndroidGodotAppBridge.NativeBuildStarted("Starting...", TotalSteps));
+            var ok = false;
+            var message = "";
             try
             {
                 Build(dataDir, log);
+                ok = true;
                 Notify(() => AndroidGodotAppBridge.NativeBuildFinished(true, ""));
             }
             catch (Exception ex)
             {
+                message = ex.Message;
                 Notify(() => AndroidGodotAppBridge.NativeBuildFinished(false, "The game still runs normally. " + ex.Message));
                 log($"[Native] building the native image failed: {ex.Message}");
                 try
@@ -56,6 +67,15 @@ internal static class NativeImageBuilder
             finally
             {
                 _running = 0;
+                // After _running is cleared, so a listener sees the build as over.
+                try
+                {
+                    Finished?.Invoke(ok, message);
+                }
+                catch (Exception ex)
+                {
+                    log($"[Native] build finished handler failed: {ex.Message}");
+                }
             }
         })
         {
@@ -90,6 +110,7 @@ internal static class NativeImageBuilder
     {
         var done = stepFinished ? Interlocked.Increment(ref _stepsDone) : Volatile.Read(ref _stepsDone);
         Notify(() => AndroidGodotAppBridge.NativeBuildProgress(text, done, TotalSteps));
+        ProgressChanged?.Invoke(text, done, TotalSteps);
     }
 
     internal static void Build(string dataDir, Action<string> log)

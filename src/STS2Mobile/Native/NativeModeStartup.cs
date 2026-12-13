@@ -89,7 +89,9 @@ internal static class NativeModeStartup
     // Runs when the game's home screen is ready. Not right after the startup patch
     // orchestration: some patches are only applied once the game itself starts (settings,
     // multiplayer screens), and a capture without them would leave those callers unpatched.
-    internal static void AtHomeScreen(string dataDir)
+    // True when it started the native build: the caller then holds the player on the waiting
+    // screen (NativeBuildScreen) instead of letting them play on JIT while it compiles.
+    internal static bool AtHomeScreen(string dataDir)
     {
         var files = new NativeModeFiles(dataDir);
         if (_capturing)
@@ -106,12 +108,16 @@ internal static class NativeModeStartup
         try
         {
             if (files.Enabled && File.Exists(files.CaptureDone) && !files.ImageComplete && !files.BuildFailedForCurrentCapture)
+            {
                 NativeImageBuilder.StartInBackground(dataDir, NativeLog.Write);
+                return true;
+            }
         }
         catch (Exception ex)
         {
             NativeLog.Write($"[Native] could not start the native image build: {ex.Message}");
         }
+        return false;
     }
 
     // The image doesn't match this build or this game. If sts2 itself changed (a game update),

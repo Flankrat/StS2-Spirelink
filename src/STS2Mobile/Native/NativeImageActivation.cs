@@ -23,6 +23,7 @@ internal static class NativeImageActivation
                 if (Directory.Exists(files.Image) || Directory.Exists(files.CaptureDirectory))
                     log("[Native] native mode is off; removing the native image.");
                 files.RemoveImage();
+                files.RemoveSavedBranchImages();
                 files.RemoveCapture();
                 return;
             }
@@ -36,6 +37,15 @@ internal static class NativeImageActivation
                 File.Delete(files.ImageStale);
                 files.RemoveImage();
                 files.RemoveCapture();
+            }
+
+            // An image of another Steam branch (the player just switched) is that branch's to keep:
+            // Java sets it aside at the next app start (NativeImageGuard.switchBranch) instead of
+            // it being deleted here as "out of date".
+            if (files.ImageBranch is { } imageBranch && !string.Equals(imageBranch, NativeModeFiles.ReadBranch(dataDir), StringComparison.OrdinalIgnoreCase))
+            {
+                log($"[Native] the native image is for the {imageBranch} branch; keeping it for that branch.");
+                return;
             }
 
             if (files.ImageComplete)

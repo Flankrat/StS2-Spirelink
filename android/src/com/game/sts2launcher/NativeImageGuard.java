@@ -61,6 +61,76 @@ final class NativeImageGuard {
 
 	static final String SET_ASIDE_PREFIX = IMAGE_DIRECTORY + ".removed-";
 
+	// Which Steam branch's game an image was built from (written by C# with app.stamp).
+	static final String BRANCH_STAMP_FILE = "branch.stamp";
+	// Images of the branches not selected now, one folder per branch, kept for switching back.
+	static final String SHELF_DIRECTORY = "native/branch-images";
+
+	/**
+	 * Keeps one image per Steam branch (e.g. the public release and the beta), so switching
+	 * branches doesn't throw away a build that took minutes. Before Godot boots: an image from
+	 * another branch is moved to the shelf (replacing that branch's older one), and the selected
+	 * branch's shelved image is moved back, if it's from this install of the app. Moves are
+	 * renames, so nothing is copied. C# still checks the image against the installed game, so a
+	 * shelved image of an outdated game is rebuilt as usual. Shelved images from another app
+	 * install can never be used again and are removed. Returns a short note for the log.
+	 */
+	static String switchBranch(File filesDir, String branch, String nativeLibraryDir) {
+		File image = new File(filesDir, IMAGE_DIRECTORY);
+		File shelf = new File(filesDir, SHELF_DIRECTORY);
+		StringBuilder note = new StringBuilder();
+
+		String imageBranch = readStamp(new File(image, BRANCH_STAMP_FILE));
+		if (imageBranch != null && !shelfFor(shelf, imageBranch).equals(shelfFor(shelf, branch))) {
+			File target = shelfFor(shelf, imageBranch);
+			removeFolder(filesDir, target);
+			shelf.mkdirs();
+			if (!image.renameTo(target)) {
+				// Left in place: C# finds it doesn't match this game and rebuilds.
+				return "could not set aside the " + imageBranch + " image";
+			}
+			note.append("set aside the ").append(imageBranch).append(" image; ");
+		}
+
+		File[] current = image.listFiles();
+		if (current == null || current.length == 0) {
+			File saved = shelfFor(shelf, branch);
+			if (saved.isDirectory()) {
+				String stamp = readStamp(new File(saved, STAMP_FILE));
+				image.delete(); // an empty aot/ would block the rename
+				if (stamp != null && samePath(stamp, nativeLibraryDir) && saved.renameTo(image)) {
+					note.append("restored the ").append(branch).append(" image; ");
+				}
+			}
+		}
+
+		File[] shelved = shelf.listFiles();
+		if (shelved != null) {
+			for (File saved : shelved) {
+				String stamp = readStamp(new File(saved, STAMP_FILE));
+				if (stamp == null || !samePath(stamp, nativeLibraryDir)) {
+					removeFolder(filesDir, saved);
+					note.append("removed a saved image from another app install; ");
+				}
+			}
+		}
+		return note.length() == 0 ? "no change" : note.toString().trim();
+	}
+
+	private static File shelfFor(File shelf, String branch) {
+		return new File(shelf, SteamBranchInfo.stateDirectoryName(branch));
+	}
+
+	// Renamed out of the way first (one step), then deleted; a failed delete is retried on the
+	// next start by deleteSetAsideFolders.
+	private static void removeFolder(File filesDir, File folder) {
+		if (!folder.exists()) {
+			return;
+		}
+		File setAside = new File(filesDir, SET_ASIDE_PREFIX + System.nanoTime());
+		deleteRecursively(folder.renameTo(setAside) ? setAside : folder);
+	}
+
 	// A set-aside image whose delete failed last time (or was interrupted) is retried here.
 	private static void deleteSetAsideFolders(File filesDir) {
 		File[] leftovers = filesDir.listFiles((dir, name) -> name.startsWith(SET_ASIDE_PREFIX));

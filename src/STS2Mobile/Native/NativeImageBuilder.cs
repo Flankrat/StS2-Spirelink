@@ -117,6 +117,8 @@ internal static class NativeImageBuilder
     {
         Interlocked.Exchange(ref _stepsDone, 0);
         var files = new NativeModeFiles(dataDir);
+        // Read now, not at the end: this is the branch whose game is being compiled.
+        var branch = NativeModeFiles.ReadBranch(dataDir);
         var publish = Path.GetDirectoryName(GameRuntimeSlot.FindActiveAndroidAssemblyPath(dataDir))!;
         if (!files.CaptureMatches(publish))
             throw new InvalidOperationException("no finished capture for the installed game and this Spirelink build");
@@ -171,6 +173,7 @@ internal static class NativeImageBuilder
         // native library folder. Java removes an image with another folder before Godot boots
         // (NativeImageGuard), since Godot loads GodotSharp's image before any C# check runs.
         File.WriteAllText(Path.Combine(staging, NativeModeFiles.AppStampFile), RuntimeLibraryDirectory());
+        File.WriteAllText(Path.Combine(staging, NativeModeFiles.BranchStampFile), branch);
         files.RemoveImage();
         Directory.Move(staging, files.Image);
         Directory.Delete(work, recursive: true);

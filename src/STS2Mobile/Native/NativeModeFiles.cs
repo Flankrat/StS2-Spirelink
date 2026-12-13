@@ -17,12 +17,49 @@ namespace STS2Mobile.Native;
 //   native/build.log                  output of the last build
 //   aot/<name>.dll + <name>.dll.so    an active pair: baked assembly and its native code. The
 //   aot/<name>.json                   engine loads this pair instead of the normal <name>.dll.
+//   aot/app.stamp, aot/branch.stamp   the app install and the Steam branch the image is for
+//   native/branch-images/<branch>/    the other branches' images, swapped in by Java on switching
 internal sealed class NativeModeFiles
 {
     // The assemblies compiled to native code. Both are loaded from the app's assembly folder.
     internal static readonly IReadOnlyList<string> Assemblies = new[] { "sts2", "GodotSharp" };
     // aot/app.stamp: the app's native library folder when the image was built (see NativeImageGuard.java).
     internal const string AppStampFile = "app.stamp";
+    // aot/branch.stamp: the Steam branch whose game the image was built from. Java keeps one
+    // image per branch and swaps them when the player switches (NativeImageGuard.switchBranch).
+    internal const string BranchStampFile = "branch.stamp";
+
+    // The selected Steam branch, as the launcher stores it (Java: LauncherArtifactLayout).
+    internal static string ReadBranch(string dataDir)
+    {
+        try
+        {
+            var branch = File.ReadAllText(Path.Combine(dataDir, "game_branch")).Trim();
+            return branch.Length == 0 ? "public" : branch;
+        }
+        catch (Exception)
+        {
+            return "public";
+        }
+    }
+
+    // The branch the active image was built for; null when there is no image or no stamp.
+    internal string ImageBranch
+    {
+        get
+        {
+            try
+            {
+                var path = Path.Combine(Image, BranchStampFile);
+                var text = File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+                return text.Length == 0 ? null : text;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+    }
 
     internal NativeModeFiles(string dataDir)
     {
@@ -82,6 +119,15 @@ internal sealed class NativeModeFiles
     {
         if (Directory.Exists(Image))
             Directory.Delete(Image, recursive: true);
+    }
+
+    // native/branch-images: the other branches' images, kept by Java (NativeImageGuard.SHELF_DIRECTORY).
+    internal string SavedBranchImages => Path.Combine(Root, "branch-images");
+
+    internal void RemoveSavedBranchImages()
+    {
+        if (Directory.Exists(SavedBranchImages))
+            Directory.Delete(SavedBranchImages, recursive: true);
     }
 
     internal void RemoveCapture()

@@ -198,7 +198,13 @@ public class GodotApp extends GodotActivity {
 		configureMonoForEmulator();
 		cleanupStaleHttpResponseFiles();
 		// Native mode: Godot loads GodotSharp's native image while it boots, before any C# check,
-		// so an image left by an older install of the app is removed here, before that.
+		// so an image left by an older install of the app is removed here, before that. First,
+		// each Steam branch keeps its own image: switch to the selected branch's one.
+		Log.i(TAG, "Native image branch: " + NativeImageGuard.switchBranch(
+			getFilesDir(),
+			selectedBranch,
+			getApplicationInfo().nativeLibraryDir
+		));
 		Log.i(TAG, "Native image check: " + NativeImageGuard.removeIfFromOtherInstall(
 			getFilesDir(),
 			getApplicationInfo().nativeLibraryDir

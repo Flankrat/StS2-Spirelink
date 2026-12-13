@@ -8,9 +8,9 @@ using STS2Mobile.Launcher;
 
 namespace STS2Mobile.Native;
 
-// Compiles the captured (baked) assemblies (NativeModeFiles.Assemblies) to native code on the
-// phone, all at the same time (one thread each), with three programs shipped in the APK's native
-// library folder:
+// Compiles the captured assemblies (the baked NativeModeFiles.Assemblies plus the plain ones,
+// NativePlainAssemblies) to native code on the phone, a few at a time, with three programs
+// shipped in the APK's native library folder:
 //   1. libspirelink-aot-driver.so: Mono's AOT compiler, <name>.dll -> <name>.s (assembly text)
 //   2. libspirelink-llvm-mc.so:    LLVM assembler, <name>.s -> <name>.o
 //   3. libspirelink-lld.so:        LLVM linker, <name>.o -> <name>.dll.so (what Mono loads)
@@ -33,6 +33,14 @@ internal static class NativeImageBuilder
     {
         if (Interlocked.Exchange(ref _running, 1) == 1)
             return;
+        try
+        {
+            Volatile.Write(ref _totalSteps, Math.Max(1, new NativeModeFiles(dataDir).CaptureAssemblyNames.Count) * 3);
+        }
+        catch (Exception)
+        {
+            // the bar is only approximate then
+        }
         var thread = new Thread(() =>
         {
             // A foreground service with a progress notification keeps the build (and its child
@@ -86,8 +94,9 @@ internal static class NativeImageBuilder
         thread.Start();
     }
 
-    // Compile, assemble and link for each assembly: the notification's progress steps.
-    private static int TotalSteps => NativeModeFiles.Assemblies.Count * 3;
+    // Compile, assemble and link for each captured assembly: the notification's progress steps.
+    private static int _totalSteps = 6;
+    private static int TotalSteps => Volatile.Read(ref _totalSteps);
     private static int _stepsDone;
 
     // Notification calls go to Android only, and a failure there never touches the build.
@@ -133,29 +142,47 @@ internal static class NativeImageBuilder
         if (Directory.Exists(staging))
             Directory.Delete(staging, recursive: true);
         Directory.CreateDirectory(staging);
-        // All baked copies go in the work folder first: it comes first on the assembly path, so
-        // the compiler sees the baked versions; everything else comes from the assembly folder.
-        foreach (var name in NativeModeFiles.Assemblies)
+        // Every captured assembly: the baked sts2 and GodotSharp, plus the plain ones (unchanged
+        // copies, NativePlainAssemblies). All go in the work folder first: it comes first on the
+        // assembly path, so the compiler sees the baked versions; the rest come from the
+        // assembly folder.
+        var names = files.CaptureAssemblyNames
+            .OrderByDescending(name => new FileInfo(files.CaptureAssembly(name)).Length)
+            .ToList();
+        var plain = new HashSet<string>(names.Where(name => NativeImageManifest.Read(files.CaptureManifest(name)).Plain), StringComparer.Ordinal);
+        foreach (var name in names)
             File.Copy(files.CaptureAssembly(name), Path.Combine(work, name + ".dll"));
         var started = Stopwatch.StartNew();
 
-        // The assemblies are built at the same time, each on its own thread: every tool is
-        // single-threaded and the phone has 8 cores, so GodotSharp (about 40 s) now finishes
-        // while sts2 is still compiling instead of after it. Each build reads only its own files;
-        // the shared build.log is written under a lock (Run).
-        var count = NativeModeFiles.Assemblies.Count;
-        var builds = new System.Threading.Tasks.Task[count];
-        for (var i = 0; i < count; i++)
-        {
-            var name = NativeModeFiles.Assemblies[i];
-            var step = $"{name}, {i + 1}/{count}";
-            builds[i] = System.Threading.Tasks.Task.Factory.StartNew(
-                () => BuildAssembly(files, libraries, work, publish, staging, name, step, log),
-                System.Threading.Tasks.TaskCreationOptions.LongRunning);
-        }
+        // Several assemblies are built at the same time: every tool is single-threaded and the
+        // phone has 8 cores. Not all at once, though: with the .NET libraries that's dozens, and
+        // the biggest need a lot of memory and disk while they compile. Biggest first, so the
+        // long ones (System.Private.CoreLib, sts2) don't start last. Each build reads only its
+        // own files; the shared build.log is written under a lock (Run).
+        var built = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 2, 4) };
         try
         {
-            System.Threading.Tasks.Task.WaitAll(builds);
+            System.Threading.Tasks.Parallel.For(0, names.Count, options, i =>
+            {
+                var name = names[i];
+                var step = $"{name}, {i + 1}/{names.Count}";
+                try
+                {
+                    BuildAssembly(files, libraries, work, publish, staging, name, step, log);
+                    built.Add(name);
+                }
+                catch (Exception ex) when (plain.Contains(name))
+                {
+                    // A plain library that won't compile stays on JIT; the rest of the image is
+                    // still worth having. Not tried again until the next app update.
+                    log($"[Native] {name} could not be compiled and stays on JIT: {ex.Message}");
+                    files.AddPlainExcluded(name);
+                    File.Delete(Path.Combine(staging, name + ".dll.so"));
+                    for (var left = 0; left < 3; left++)
+                        Progress($"{name} skipped", stepFinished: true);
+                }
+            });
         }
         catch (AggregateException ex)
         {
@@ -164,7 +191,7 @@ internal static class NativeImageBuilder
         }
 
         // Install: each assembly and manifest goes with its code, then the folder is swapped in.
-        foreach (var name in NativeModeFiles.Assemblies)
+        foreach (var name in built)
         {
             File.Move(Path.Combine(work, name + ".dll"), Path.Combine(staging, name + ".dll"));
             File.Copy(files.CaptureManifest(name), Path.Combine(staging, name + ".json"));
@@ -208,11 +235,15 @@ internal static class NativeImageBuilder
 
         // 3. Link into the library Mono loads (.o -> .dll.so), in the staging folder. lld is a
         //    multi-call program: under this file name it needs to be told it is ld.lld.
+        //    --no-relax: in a small library the GOT is within 1 MB of the code, and lld then
+        //    shortens "adrp + add" to "nop + adr". Mono finds a PLT entry's GOT slot by decoding
+        //    exactly the instructions it wrote (tramp-arm64.c), so a shortened entry made it abort
+        //    (sts2 and GodotSharp are big enough that it never happened to them).
         var code = Path.Combine(staging, name + ".dll.so");
         log($"[Native] linking {step}...");
         Progress($"Linking {name}", stepFinished: true);
         Run(files, Path.Combine(libraries, "libspirelink-lld.so"),
-            new[] { "-flavor", "gnu", "-shared", "--strip-debug", "-o", code, objectFile },
+            new[] { "-flavor", "gnu", "-shared", "--strip-debug", "--no-relax", "-o", code, objectFile },
             libraries);
         File.Delete(objectFile);
         RequireOutput(code);

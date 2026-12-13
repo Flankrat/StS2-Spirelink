@@ -89,7 +89,8 @@ internal static class NativeImagePatches
 
     // For a run on baked assemblies: skip detours whose patches are compiled in. Each manifest
     // whose baked copy is not the loaded assembly is left out (that assembly patches as usual).
-    internal static void EnableBakedSkip(IEnumerable<NativeImageManifest> manifests, Action<string> log, Action onStale = null)
+    // onStale gets the name of the assembly whose method has a patch that isn't compiled in.
+    internal static void EnableBakedSkip(IEnumerable<NativeImageManifest> manifests, Action<string> log, Action<string> onStale = null)
     {
         // Per native assembly: each baked method's patch set, as the set of its key's parts
         // without assembly MVIDs. Baked code calls the patch methods by name, so after a
@@ -137,7 +138,7 @@ internal static class NativeImagePatches
             Interlocked.Increment(ref _staleDetours);
             var missing = parts is null ? "method not baked" : "missing " + string.Join(" | ", KeyParts(key).Where(part => !parts.Contains(part)));
             log?.Invoke($"[Native] STALE: {StaticPatchBaker.Describe(original)} has a patch that isn't compiled in ({missing}); the image is rebuilt from the next start.");
-            onStale?.Invoke();
+            onStale?.Invoke(original.Module.Assembly.GetName().Name ?? string.Empty);
             return false;
         };
     }
@@ -172,6 +173,8 @@ internal sealed class NativeImageManifest
     public string HarmonyMvid { get; set; }
     public List<Method> Baked { get; set; } = new();
     public List<string> Skipped { get; set; } = new();
+    // Compiled unchanged (no patches baked in; see NativePlainAssemblies).
+    public bool Plain { get; set; }
 
     internal static string CurrentSpirelinkMvid => typeof(NativeImageManifest).Assembly.ManifestModule.ModuleVersionId.ToString("N");
     internal static string CurrentHarmonyMvid => typeof(HarmonyLib.Harmony).Assembly.ManifestModule.ModuleVersionId.ToString("N");

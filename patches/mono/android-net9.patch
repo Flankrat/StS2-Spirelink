@@ -474,3 +474,80 @@ index df45813..7af1504 100644
  #endif
  }
  
+diff --git a/src/mono/mono/mini/aot-runtime.c b/src/mono/mono/mini/aot-runtime.c
+index 11c8888..e05ea07 100644
+--- a/src/mono/mono/mini/aot-runtime.c
++++ b/src/mono/mono/mini/aot-runtime.c
+@@ -13,6 +13,9 @@
+  */
+ 
+ #include "config.h"
++#if defined(TARGET_ANDROID)
++#include <dlfcn.h>
++#endif
+ #include <sys/types.h>
+ #ifdef HAVE_UNISTD_H
+ #include <unistd.h>
+@@ -5499,6 +5502,19 @@ mono_aot_get_plt_entry (host_mgreg_t *regs, guint8 *code)
+ 
+ 	return NULL;
+ #else
++#if defined(TARGET_ARM64) && defined(TARGET_ANDROID)
++	/* Spirelink: a call that lands inside the PLT but not on an entry (they start with adrp). */
++	if ((target >= (guint8*)(amodule->plt)) && (target < (guint8*)(amodule->plt_end))
++		&& ((((guint32*)target) [0] >> 24) & 0x1f) != 0x10) {
++		Dl_info caller;
++		memset (&caller, 0, sizeof (caller));
++		dladdr (code, &caller);
++		g_warning ("Spirelink: call at %s+0x%lx goes to +0x%lx, inside its PLT (+0x%lx..+0x%lx) but not to an entry",
++			caller.dli_fname ? caller.dli_fname : "?", (long)(code - (guint8*)caller.dli_fbase),
++			(long)(target - (guint8*)caller.dli_fbase), (long)((guint8*)amodule->plt - (guint8*)caller.dli_fbase),
++			(long)((guint8*)amodule->plt_end - (guint8*)caller.dli_fbase));
++	}
++#endif
+ 	if ((target >= (guint8*)(amodule->plt)) && (target < (guint8*)(amodule->plt_end)))
+ 		return target;
+ 	else
+diff --git a/src/mono/mono/mini/tramp-arm64.c b/src/mono/mono/mini/tramp-arm64.c
+index f486998..d53428a 100644
+--- a/src/mono/mono/mini/tramp-arm64.c
++++ b/src/mono/mono/mini/tramp-arm64.c
+@@ -27,6 +27,7 @@
+ #include "mono/utils/mono-tls-inline.h"
+ 
+ #include <mono/metadata/components.h>
++#include <dlfcn.h>
+ 
+ #define JUMP_TRAMP_PATCH_OFFSET (7 * 4)
+ 
+@@ -52,12 +53,26 @@ mono_arch_patch_plt_entry (guint8 *code, gpointer *got, host_mgreg_t *regs, guin
+ 
+ 	/* adrp */
+ 	ins = ((guint32*)code) [0];
+-	g_assert (((ins >> 24) & 0x1f) == 0x10);
++	if (((ins >> 24) & 0x1f) != 0x10) {
++		/*
++		 * Spirelink: not the PLT entry this expects. Leave it unpatched (calls through it keep
++		 * going through the trampoline, which is slower but correct) and say where it is,
++		 * instead of aborting the whole process.
++		 */
++		Dl_info info;
++		memset (&info, 0, sizeof (info));
++		dladdr (code, &info);
++		g_warning ("Spirelink: unexpected PLT entry at %s+0x%lx: %08x %08x %08x %08x; left unpatched",
++			info.dli_fname ? info.dli_fname : "?", (long)(code - (guint8*)info.dli_fbase),
++			((guint32*)code) [0], ((guint32*)code) [1], ((guint32*)code) [2], ((guint32*)code) [3]);
++		return;
++	}
+ 	disp = (((ins >> 5) & 0x7ffff) << 2) | ((ins >> 29) & 0x3);
+-	/* FIXME: disp is signed */
+-	g_assert ((disp >> 20) == 0);
++	/* Spirelink: the 21-bit page offset is signed (the GOT can come before the code). */
++	if (disp & (1 << 20))
++		disp -= (1 << 21);
+ 
+-	slot_addr = ((guint64)code + (disp << 12)) & ~0xfff;
++	slot_addr = ((guint64)code + ((gint64)disp << 12)) & ~0xfffULL;
+ 
+ 	/* add x16, x16, :lo12:got */
+ 	ins = ((guint32*)code) [1];

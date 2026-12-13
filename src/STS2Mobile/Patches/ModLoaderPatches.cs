@@ -55,7 +55,21 @@ internal static class ModLoaderPatches
         var branchCheck = typeof(ModManager).GetMethod("CheckSteamBranchSupport", Static);
         if (branchCheck != null) Patch(harmony, branchCheck, nameof(BranchSupportPrefix));
         Patch(harmony, RequireMethod(typeof(ModManager), "TryLoadMod", typeof(Mod)), nameof(ModLoadPrefix), finalizer: nameof(ModLoadFinalizer));
-        Patch(harmony, typeof(AssemblyLoadContext).GetMethod(nameof(AssemblyLoadContext.LoadFromAssemblyPath), new[] { typeof(string) }), postfix: nameof(AssemblyLoadedPostfix));
+        // A mod's assembly just loaded: register its Godot scripts. The AssemblyLoad event, not a
+        // Harmony postfix on AssemblyLoadContext.LoadFromAssemblyPath: a patch inside
+        // System.Private.CoreLib kept all of it out of native mode's image (NativePlainAssemblies).
+        if (Interlocked.Exchange(ref _assemblyLoadHooked, 1) == 0)
+            AppDomain.CurrentDomain.AssemblyLoad += (_, args) =>
+            {
+                try
+                {
+                    AssemblyLoadedPostfix(args.LoadedAssembly);
+                }
+                catch (Exception error)
+                {
+                    PatchHelper.Log($"[Mods] script registration after loading {args.LoadedAssembly.GetName().Name} failed: {error.Message}");
+                }
+            };
         Patch(harmony, typeof(Godot.Bridge.ScriptManagerBridge).GetMethod(nameof(Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly)), nameof(ScriptRegistrationPrefix), nameof(ScriptRegistrationPostfix), nameof(ScriptRegistrationFinalizer));
         Patch(harmony, RequireMethod(typeof(ReleaseInfoManager), "GetPossibleReleaseInfoPaths"), nameof(ReleasePathsPrefix));
         if (!IsIntegrationInstalled()) throw new InvalidOperationException("Original mod framework integration is not installed.");
@@ -262,6 +276,8 @@ internal static class ModLoaderPatches
         if (__state != null) { __state.Active = false; Scripts.Value = __state.Parent; }
         return __exception;
     }
+    private static int _assemblyLoadHooked;
+
     private static void AssemblyLoadedPostfix(Assembly __result)
     {
         if (IsSelectedScriptAssembly(__result)) Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(__result);

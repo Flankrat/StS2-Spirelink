@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using STS2Mobile.Launcher;
@@ -57,8 +58,16 @@ internal static class NativeModeStartup
                 // when there is one); the game assembly may not be loaded yet this early.
                 foreach (var name in NativeModeFiles.Assemblies)
                     System.Reflection.Assembly.Load(new System.Reflection.AssemblyName(name));
-                var manifests = NativeModeFiles.Assemblies.Select(name => NativeImageManifest.Read(files.ImageManifest(name))).ToList();
-                NativeImagePatches.EnableBakedSkip(manifests, NativeLog.Write, () => TryWrite(files.ImageStale, "1"));
+                // Every manifest, the plain ones too: a patch on a method of a plain assembly
+                // isn't compiled in either, so that assembly is left out of the next image.
+                var manifests = files.ImageAssemblyNames.Select(name => NativeImageManifest.Read(files.ImageManifest(name))).ToList();
+                var plain = new HashSet<string>(manifests.Where(m => m.Plain).Select(m => m.AssemblyName), StringComparer.Ordinal);
+                NativeImagePatches.EnableBakedSkip(manifests, NativeLog.Write, assembly =>
+                {
+                    if (plain.Contains(assembly))
+                        files.AddPlainExcluded(assembly);
+                    TryWrite(files.ImageStale, "1");
+                });
                 if (NativeImagePatches.NativeRun)
                 {
                     NativeLog.Write($"[Native] running on the native image ({manifests.Sum(m => m.Baked.Count)} patched methods compiled in).");
@@ -95,7 +104,7 @@ internal static class NativeModeStartup
     {
         var files = new NativeModeFiles(dataDir);
         if (_capturing)
-            WriteCapture(files);
+            WriteCapture(files, dataDir);
         // One summary line, a little later: during startup the phone's log quota drops lines.
         if (files.Enabled)
         {
@@ -148,16 +157,31 @@ internal static class NativeModeStartup
         }
     }
 
-    private static void WriteCapture(NativeModeFiles files)
+    private static void WriteCapture(NativeModeFiles files, string dataDir)
     {
         try
         {
             File.Delete(files.CaptureDone);
-            var manifests = NativeImagePatches.WriteCapture(files);
+            // A fresh folder: the image is built from every manifest in it, so nothing may be
+            // left from an older capture.
+            if (Directory.Exists(files.CaptureDirectory))
+                Directory.Delete(files.CaptureDirectory, recursive: true);
+            Directory.CreateDirectory(files.CaptureDirectory);
+            var manifests = NativeImagePatches.WriteCapture(files).ToList();
+            // Plus the libraries compiled unchanged (.NET's and Spirelink's own).
+            try
+            {
+                var publish = Path.GetDirectoryName(GameRuntimeSlot.FindActiveAndroidAssemblyPath(dataDir))!;
+                manifests.AddRange(NativePlainAssemblies.Capture(files, publish, dataDir, NativeLog.Write));
+            }
+            catch (Exception ex)
+            {
+                NativeLog.Write($"[Native] plain assemblies not captured (the game's own code is still compiled): {ex.Message}");
+            }
             // capture.done last: a capture interrupted before this line is never used.
             File.WriteAllText(files.CaptureDone, string.Join(",", manifests.Select(m => m.PatchedMvid)));
             File.Delete(files.CaptureRequest);
-            foreach (var manifest in manifests)
+            foreach (var manifest in manifests.Where(m => !m.Plain))
             {
                 NativeLog.Write($"[Native] {manifest.AssemblyName}: baked {manifest.Baked.Count} patched methods ({manifest.Skipped.Count} not bakeable) into {files.CaptureDirectory}");
                 foreach (var skipped in manifest.Skipped.Take(20))

@@ -101,19 +101,68 @@ internal sealed class NativeModeFiles
             File.Delete(EnabledFlag);
     }
 
-    internal bool ImageComplete => Assemblies.All(name =>
-        File.Exists(ImageAssembly(name)) && File.Exists(ImageCode(name)) && File.Exists(ImageManifest(name)));
+    // Every assembly in the image or the capture: the baked Assemblies plus the plain ones
+    // (compiled unchanged, see NativePlainAssemblies), one manifest each.
+    internal IReadOnlyList<string> ImageAssemblyNames => ManifestNames(Image);
+    internal IReadOnlyList<string> CaptureAssemblyNames => ManifestNames(CaptureDirectory);
+
+    private static IReadOnlyList<string> ManifestNames(string directory) =>
+        Directory.Exists(directory)
+            ? Directory.GetFiles(directory, "*.json").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n, StringComparer.Ordinal).ToList()
+            : Array.Empty<string>();
+
+    internal bool ImageComplete => Assemblies.All(name => File.Exists(ImageManifest(name)))
+        && ImageAssemblyNames.All(name => File.Exists(ImageAssembly(name)) && File.Exists(ImageCode(name)));
 
     // The image was made from the assemblies now in publishDir by this Spirelink build.
     internal bool ImageMatches(string publishDir) =>
-        ImageComplete && Assemblies.All(name => NativeImageManifest.Read(ImageManifest(name))
-            .MatchesCurrentBuild(ReadMvid(Path.Combine(publishDir, name + ".dll"))));
+        ImageComplete && ImageAssemblyNames.All(name => SourceMatches(publishDir, name, ImageManifest(name)));
 
     // A finished capture that still matches the assemblies in publishDir and this build.
     internal bool CaptureMatches(string publishDir) =>
-        File.Exists(CaptureDone) && Assemblies.All(name =>
-            File.Exists(CaptureAssembly(name)) && File.Exists(CaptureManifest(name))
-            && NativeImageManifest.Read(CaptureManifest(name)).MatchesCurrentBuild(ReadMvid(Path.Combine(publishDir, name + ".dll"))));
+        File.Exists(CaptureDone)
+        && Assemblies.All(name => File.Exists(CaptureManifest(name)))
+        && CaptureAssemblyNames.All(name => File.Exists(CaptureAssembly(name)) && SourceMatches(publishDir, name, CaptureManifest(name)));
+
+    private static bool SourceMatches(string publishDir, string name, string manifest)
+    {
+        var source = Path.Combine(publishDir, name + ".dll");
+        return File.Exists(source) && NativeImageManifest.Read(manifest).MatchesCurrentBuild(ReadMvid(source));
+    }
+
+    // Plain assemblies left out of the image: one had a Harmony patch (precompiled callers could
+    // inline the patched method and skip the patch) or failed to compile. The first line names
+    // the Spirelink build; a new build (whose patches may differ) starts the list over.
+    internal string PlainExcludedFile => Path.Combine(Root, "plain.excluded");
+    private static string PlainExcludedHeader => "#" + NativeImageManifest.CurrentSpirelinkMvid;
+
+    internal HashSet<string> ReadPlainExcluded()
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            var lines = File.Exists(PlainExcludedFile) ? File.ReadAllLines(PlainExcludedFile) : Array.Empty<string>();
+            if (lines.Length > 0 && lines[0] == PlainExcludedHeader)
+                names.UnionWith(lines.Skip(1).Where(l => l.Length > 0));
+        }
+        catch (Exception)
+        {
+            // unreadable: nothing excluded, and a patched library is found again
+        }
+        return names;
+    }
+
+    internal void AddPlainExcluded(string name)
+    {
+        lock (typeof(NativeModeFiles))
+        {
+            var names = ReadPlainExcluded();
+            if (!names.Add(name))
+                return;
+            Directory.CreateDirectory(Root);
+            File.WriteAllLines(PlainExcludedFile, new[] { PlainExcludedHeader }.Concat(names.OrderBy(n => n, StringComparer.Ordinal)));
+        }
+    }
 
     internal void RemoveImage()
     {

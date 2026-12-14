@@ -9,10 +9,33 @@ internal sealed partial class ShaderWarmupScreen
     private static string MarkerPath => Path.Combine(OS.GetUserDataDir(), LauncherStorageNames.ShaderWarmupVersion);
     private static string StatusMarkerPath => Path.Combine(OS.GetUserDataDir(), LauncherStorageNames.ShaderWarmupStatus);
 
+    // A warm-up cut short (Skip) is followed by a restart into the game (see LauncherStartupFlow):
+    // that one start goes straight to the game, and the warm-up carries on at the start after.
+    private static string SkipOncePath => Path.Combine(OS.GetUserDataDir(), "shader_warmup_skip_once");
+
+    internal static void SkipNextCheck()
+    {
+        try
+        {
+            File.WriteAllText(SkipOncePath, "1");
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log(Message.MarkerWriteFailed(ex));
+        }
+    }
+
     internal static bool NeedsWarmup()
     {
         try
         {
+            if (File.Exists(SkipOncePath))
+            {
+                File.Delete(SkipOncePath);
+                PatchHelper.Log("[ShaderWarmup] NeedsWarmup=false (skipped once after a cut-short warm-up; it carries on next start)");
+                return false;
+            }
+
             if (PreviousWarmupStatusSuggestsRenderCrash())
             {
                 PatchHelper.Log("[ShaderWarmup] NeedsWarmup=true (previous status marker stopped during rendering)");

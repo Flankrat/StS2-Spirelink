@@ -138,6 +138,7 @@ internal static class AndroidCommonPrefetch
     // for the next start, and starts here if there was none.
     private static void ExecuteEssentialPostfix()
     {
+        _setupDone = true; // the game's text tables and models exist: scenes may load now
         try
         {
             var ready = Volatile.Read(ref _started) != 0 || PrepareAtlases();
@@ -201,6 +202,12 @@ internal static class AndroidCommonPrefetch
     // The menu's first assets (AssetSets.MainMenuEssentials, which the menu waits for), from the last start.
     private static string MenuListPath => Path.Combine(Path.GetDirectoryName(ListPath), "menu-assets.txt");
     private static volatile List<string> _earlyMenu;
+    // The game's essential setup (OneTimeInitialization.ExecuteEssential) has run.
+    private static volatile bool _setupDone;
+
+    // Scenes (and their binary form) can carry C# scripts, whose classes run static setup.
+    private static bool IsScene(string path) =>
+        path.EndsWith(".tscn", StringComparison.Ordinal) || path.EndsWith(".scn", StringComparison.Ordinal);
 
     // The saved run's characters' run assets, from files the last start wrote (null if none).
     private static List<string> SavedRunPaths()
@@ -289,11 +296,28 @@ internal static class AndroidCommonPrefetch
         {
             // First what the player waits for soonest: the menu's own assets, then the run they
             // can continue (both from the last start's files; on a first start only Common).
+            var parts = new List<(string name, List<string> paths, List<Resource> held, Func<bool> stop)>();
             if (_earlyMenu is { Count: > 0 } menu)
-                Prefetch("menu", menu, HeldCommon, () => _commonStarted);
+                parts.Add(("menu", menu, HeldCommon, () => _commonStarted));
             if (_earlyRun is { Count: > 0 } savedRun)
-                Prefetch("saved run, early", savedRun, HeldRun, () => _runStarted);
-            Prefetch("Common", common, HeldCommon, () => _commonStarted);
+                parts.Add(("saved run, early", savedRun, HeldRun, () => _runStarted));
+            parts.Add(("Common", common, HeldCommon, () => _commonStarted));
+            // Scenes wait for the game's essential setup. Loading a scene with a C# script sets
+            // up its class, and some classes read the game's text tables in their static setup
+            // (NDailyRunScreen reads LocManager.Instance). Loaded before LocManager exists, that
+            // setup failed for good, and the game's own startup then failed with it
+            // (TypeInitializationException in AssetSets, "NullReferenceException" at startup):
+            // whenever the early prefetch got to those scenes before the game's setup ran.
+            // Textures and other plain resources run no game code and load right away.
+            foreach (var (name, paths, held, stop) in parts)
+                Prefetch(name, paths.Where(p => !IsScene(p)).ToList(), held, stop);
+            var setupWait = System.Diagnostics.Stopwatch.StartNew();
+            while (!_setupDone && setupWait.Elapsed < TimeSpan.FromMinutes(5))
+                Thread.Sleep(20);
+            if (!_setupDone)
+                return;
+            foreach (var (name, paths, held, stop) in parts)
+                Prefetch(name + " scenes", paths.Where(IsScene).ToList(), held, stop);
             // The run lists come from the main menu's deferred setup, the saved run's characters
             // from the menu's buttons; usually both there by now.
             var waited = System.Diagnostics.Stopwatch.StartNew();

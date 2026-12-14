@@ -47,6 +47,11 @@ internal static class AndroidCommonPrefetch
     private static int _started;
     private static volatile bool _commonDone; // the game's Common session completed
     private static volatile bool _runDone;    // a "characters=" session completed
+    // The game's own session for a part has started: from then on it requests the rest itself,
+    // so the prefetch stops adding requests (two sets of requests for the same paths only make
+    // loads wait on each other; measured: the character set took 4.8 s instead of 1 s).
+    private static volatile bool _commonStarted;
+    private static volatile bool _runStarted;
     private static volatile List<string> _runPaths; // set once the game's deferred setup ran
 
     internal static void Apply(Harmony harmony)
@@ -193,13 +198,18 @@ internal static class AndroidCommonPrefetch
     {
         try
         {
-            Prefetch("Common", common, HeldCommon, () => _commonDone);
+            Prefetch("Common", common, HeldCommon, () => _commonStarted);
             // The run list comes from the main menu's deferred setup; usually there by now.
             var waited = System.Diagnostics.Stopwatch.StartNew();
-            while (_runPaths == null && !_runDone && waited.Elapsed < TimeSpan.FromMinutes(2))
+            while (_runPaths == null && !_runStarted && waited.Elapsed < TimeSpan.FromMinutes(2))
                 Thread.Sleep(50);
-            if (_runPaths is { } run && !_runDone)
-                Prefetch("run (all characters)", run, HeldRun, () => _runDone);
+            if (_runPaths is { } run && !_runStarted)
+                Prefetch("run (all characters)", run, HeldRun, () => _runStarted);
+            // Assets the game loaded on the spot in earlier starts (not in any of its preload
+            // lists): loaded now and kept, so they don't stall the game mid-play.
+            var missed = AndroidMissedAssets.Saved();
+            if (missed.Count > 0)
+                Prefetch("missed before", missed, AndroidMissedAssets.Held, () => false);
         }
         catch (Exception ex)
         {
@@ -244,12 +254,16 @@ internal static class AndroidCommonPrefetch
             Thread.Sleep(2);
         }
         PatchHelper.Log($"[CommonPrefetch] {name}: {loaded} of {paths.Count} assets loaded ahead in {started.ElapsedMilliseconds} ms"
-            + (failed > 0 ? $" ({failed} left to the game)" : "") + (stop() ? "; stopped, the game's own load finished first" : ""));
+            + (failed > 0 ? $" ({failed} left to the game)" : "") + (stop() ? "; the game's own load took over the rest" : ""));
     }
 
     // A game session finished: its own cache holds everything it loaded now.
     private static void ProcessPostfix(AssetLoadingSession __instance, string ____name)
     {
+        if (____name == "Common")
+            _commonStarted = true;
+        else if (____name != null && ____name.StartsWith("characters=", StringComparison.Ordinal))
+            _runStarted = true;
         if (!__instance.IsCompleted)
             return;
         if (!_commonDone && ____name == "Common")

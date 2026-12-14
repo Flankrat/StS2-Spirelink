@@ -92,11 +92,52 @@ internal static class AndroidAssetPreloadPatches
     // before then waits for it behind a black screen, which costs more than a short stutter.
     private static bool Unbounded(string name) => Native.NativeAtlases.Ready;
 
+    // Godot's loader threads for background loads (6 of 8 on a phone, android-loader-threads.patch).
+    internal static readonly int LoaderThreads = Math.Clamp(System.Environment.ProcessorCount - 2, 2, 6);
+
+    // The game's ProcessLoadingQueue requests up to 128 loads at once. Godot marks every request
+    // "in progress" before a thread starts it, and any load that needs one of them (a shared font,
+    // material or sub-scene) waits until a thread gets to it in the queue: measured on the phone,
+    // loads spent most of their time waiting on each other. So at most one not-yet-loaded request
+    // per loader thread; paths already in Godot's resource cache (loaded ahead by
+    // AndroidCommonPrefetch) come back at once and don't count.
+    private static void RequestUpToLoaderThreads(Queue<string> toLoad, Queue<string> loading,
+        ConcurrentDictionary<string, Resource> cache)
+    {
+        var running = loading.Count(path => !ResourceLoader.HasCached(path));
+        while (toLoad.Count > 0)
+        {
+            var path = toLoad.Peek();
+            if (cache.ContainsKey(path))
+            {
+                toLoad.Dequeue();
+                continue;
+            }
+            var cached = ResourceLoader.HasCached(path);
+            if (!cached && running >= LoaderThreads)
+                break;
+            toLoad.Dequeue();
+            var result = ResourceLoader.LoadThreadedRequest(path, "", false, ResourceLoader.CacheMode.Reuse);
+            if (result != Error.Ok)
+            {
+                PatchHelper.Log($"[AssetPreload] Error requesting load for {path}: {result}");
+                continue;
+            }
+            loading.Enqueue(path);
+            if (!cached)
+                running++;
+        }
+    }
+
     private static bool ProcessLoadingQueuePrefix(Queue<string> ____loading,
         Queue<string> ____toLoad, Queue<string> ____finalizing,
         ConcurrentDictionary<string, Resource> ____cache, string ____name)
     {
-        if (Unbounded(____name)) return true;
+        if (Unbounded(____name))
+        {
+            RequestUpToLoaderThreads(____toLoad, ____loading, ____cache);
+            return false;
+        }
         // Cache hits are cheap; let a cached session advance without imposing
         // the I/O concurrency limit on every already-loaded path.
         var budget = new AssetPreloadFrameBudget(MaximumRequestCandidatesPerFrame, WorkBudgetMilliseconds);

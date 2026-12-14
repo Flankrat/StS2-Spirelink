@@ -19,7 +19,8 @@ namespace STS2Mobile.Patches;
 // an atlas on demand.
 internal static class AndroidVfxPreloadPatches
 {
-    private const int MaxInFlight = 8;
+    // One not-yet-loaded VFX scene per loader thread (see AndroidAssetPreloadPatches.RequestUpToLoaderThreads).
+    private static int MaxInFlight => AndroidAssetPreloadPatches.LoaderThreads;
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     // VFX loads in flight per session (the session object itself has room for only one).
@@ -84,13 +85,27 @@ internal static class AndroidVfxPreloadPatches
             }
         }
 
-        // Start more, up to the limit.
-        while (loading.Count < MaxInFlight && ____vfxScenes.TryDequeue(out var next))
+        // Start more, up to the limit; ones already in Godot's cache (loaded ahead) come back at
+        // once and don't count.
+        var running = 0;
+        foreach (var path in loading)
+            if (!ResourceLoader.HasCached(path))
+                running++;
+        while (____vfxScenes.Count > 0)
         {
+            var next = ____vfxScenes.Peek();
+            var cached = ResourceLoader.HasCached(next);
+            if (!cached && running >= MaxInFlight)
+                break;
+            ____vfxScenes.Dequeue();
             if (____cache.ContainsKey(next))
                 continue;
             if (ResourceLoader.LoadThreadedRequest(next, "", false, ResourceLoader.CacheMode.Reuse) == Error.Ok)
+            {
                 loading.Add(next);
+                if (!cached)
+                    running++;
+            }
             else
                 PatchHelper.Log($"[AssetPreload] Error requesting VFX load for path: {next}");
         }

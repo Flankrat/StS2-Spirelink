@@ -108,6 +108,7 @@ internal static class AndroidCommonPrefetch
     {
         if (!OperatingSystem.IsAndroid() || Volatile.Read(ref _started) != 0)
             return;
+        LogPipelineCacheFiles(log);
         try
         {
             var list = ListPath;
@@ -131,6 +132,26 @@ internal static class AndroidCommonPrefetch
         catch (Exception ex)
         {
             log($"[CommonPrefetch] early start skipped: {ex.Message}");
+        }
+    }
+
+    // The GPU pipelines Godot saved in earlier starts (user://vulkan/pipelines.*.cache): shows in
+    // the log report whether they survive between starts (the engine's own lines come too early
+    // for the report's log tail).
+    private static void LogPipelineCacheFiles(Action<string> log)
+    {
+        try
+        {
+            var folder = Path.Combine(OS.GetUserDataDir(), "vulkan");
+            var files = Directory.Exists(folder) ? Directory.GetFiles(folder) : Array.Empty<string>();
+            log(files.Length == 0
+                ? "[PipelineCache] no saved pipelines on disk"
+                : "[PipelineCache] on disk: " + string.Join(", ", files.Select(f =>
+                    $"{Path.GetFileName(f)} {new FileInfo(f).Length / 1024} KiB, saved {File.GetLastWriteTimeUtc(f):yyyy-MM-dd HH:mm}Z")));
+        }
+        catch (Exception ex)
+        {
+            log($"[PipelineCache] not checked: {ex.Message}");
         }
     }
 

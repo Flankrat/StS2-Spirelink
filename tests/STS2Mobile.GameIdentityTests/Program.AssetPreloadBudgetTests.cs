@@ -227,6 +227,8 @@ internal static partial class Program
                     ("_cache", typeof(ConcurrentDictionary<,>).MakeGenericType(typeof(string), resource)),
                     ("_totalLoaded", typeof(int)),
                     ("_assetCache", game.GetType("MegaCrit.Sts2.Core.Assets.AssetCache", throwOnError: true)!),
+                    // Only the "Common" session is bounded; the others run the game's own code.
+                    ("_name", typeof(string)),
                 };
                 foreach (var field in fields)
                 {

@@ -81,6 +81,8 @@ internal static partial class LauncherStartupFlow
         AndroidMainMenuPreparation.ObserveCurrentMountedResourceSetIdentity();
         // The native build's converted textures, mounted before the game loads any of them.
         STS2Mobile.Native.NativeTextures.Install(STS2Mobile.PatchHelper.Log);
+        // Then the game's Common assets start loading, before the save sync and the game scene.
+        STS2Mobile.Patches.AndroidCommonPrefetch.StartEarly(STS2Mobile.PatchHelper.Log);
         return new StartupContext(
             game,
             gameNode,

@@ -255,6 +255,9 @@ internal static class NativeImageBuilder
                 // without textures.txt the folder is never used anyway
             }
         }
+        // The list of assets the next start loads early (AndroidCommonPrefetch); a failure only
+        // means the first start saves it instead.
+        STS2Mobile.Patches.AndroidCommonPrefetch.WriteListForBuild(staging, log);
         // Steps a short or failed run didn't reach, so the bar ends in the same place.
         for (; reported < TextureSteps; reported++)
             Progress("Converting the game's textures", stepFinished: true);

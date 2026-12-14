@@ -41,6 +41,19 @@ internal static partial class AppLifecyclePatches
             );
         }
 
+        // The game's "mute in background" handler sets the master volume back on every focus
+        // change; during the native build it stays at 0 (NativeBuildScreen keeps the game silent).
+        var muteHandlerType = typeof(MegaCrit.Sts2.Core.Nodes.NGame).Assembly.GetType(
+            "MegaCrit.Sts2.Core.Nodes.NMuteInBackgroundHandler"
+        );
+        if (muteHandlerType != null)
+            PatchHelper.Patch(
+                harmony,
+                muteHandlerType,
+                "SetMasterVolume",
+                prefix: PatchHelper.Method(typeof(AppLifecyclePatches), nameof(SilentDuringNativeBuildPrefix))
+            );
+
         // Let NGame.Quit perform its final local saves, then return to the launcher.
         PatchHelper.Patch(
             harmony,

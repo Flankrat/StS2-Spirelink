@@ -41,7 +41,33 @@ internal static class NativeBuildScreen
             Volatile.Write(ref _finished, ok ? 1 : 2);
         };
         NativeLog.Write("[Native] waiting screen shown while the native build runs.");
+        // The game's menu (music, sounds) keeps running behind this screen: silent until the
+        // build is done. The app restarts after a successful build; on a failure the sound
+        // comes back when the player goes on to the game.
+        SetGameAudioMuted(true);
         _ = RunAsync();
+    }
+
+    private static bool _audioMuted;
+    internal static bool AudioMuted => _audioMuted;
+
+    // FMOD (the game's music and sounds) through the game's own volume control, plus Godot's
+    // master bus for the few sounds played through Godot.
+    private static void SetGameAudioMuted(bool muted)
+    {
+        _audioMuted = muted;
+        try
+        {
+            if (muted)
+                Patches.AppLifecyclePatches.MuteFmodAudio();
+            else
+                Patches.AppLifecyclePatches.RestoreFmodAudio();
+            AudioServer.SetBusMute(0, muted);
+        }
+        catch (Exception ex)
+        {
+            NativeLog.Write($"[Native] game audio not {(muted ? "muted" : "restored")}: {ex.Message}");
+        }
     }
 
     private static async Task RunAsync()
@@ -85,6 +111,7 @@ internal static class NativeBuildScreen
         }
 
         ui.Layer.QueueFree();
+        SetGameAudioMuted(false);
         // The icon's notice was held back for the restart; there's no restart now, so show it.
         Patches.UnofficialGameOverlay.ShowIfDirectLaunch();
     }

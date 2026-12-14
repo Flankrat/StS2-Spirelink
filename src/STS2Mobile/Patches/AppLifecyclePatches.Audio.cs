@@ -5,7 +5,14 @@ namespace STS2Mobile.Patches;
 
 internal static partial class AppLifecyclePatches
 {
-    private static void MuteFmodAudio()
+    // NMuteInBackgroundHandler.SetMasterVolume: 0 while the native build runs.
+    private static void SilentDuringNativeBuildPrefix(ref float volume)
+    {
+        if (Native.NativeBuildScreen.AudioMuted)
+            volume = 0f;
+    }
+
+    internal static void MuteFmodAudio()
     {
         try
         {
@@ -17,8 +24,11 @@ internal static partial class AppLifecyclePatches
         }
     }
 
-    private static void RestoreFmodAudio()
+    internal static void RestoreFmodAudio()
     {
+        // Coming back to the app during the native build: it stays silent (NativeBuildScreen).
+        if (Native.NativeBuildScreen.AudioMuted)
+            return;
         try
         {
             var audioManager = GetFmodAudioManager();

@@ -24,7 +24,12 @@ namespace STS2Mobile.Patches;
 // thread builds one on demand (AtlasManager isn't thread-safe).
 internal static class AndroidCommonPrefetch
 {
-    private const int MaxInFlight = 64;
+    // No more loads at a time than Godot has loader threads (6 of 8 on a phone). Requested loads
+    // that haven't started yet are already registered as "in progress": any other load that
+    // needs one of them (a shared font, material or sub-scene) waits for it, and it only starts
+    // once a thread gets to it in the queue. With 64 queued, loads spent most of their time
+    // waiting on each other (measured: ~340 s of waiting across threads for one startup).
+    private static readonly int MaxInFlight = Math.Clamp(System.Environment.ProcessorCount - 2, 2, 6);
     private static readonly List<Resource> Held = new();
     private static int _started;
     private static volatile bool _released;

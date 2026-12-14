@@ -319,10 +319,12 @@ internal static class AndroidCommonPrefetch
             // can continue (both from the last start's files; on a first start only Common).
             var parts = new List<(string name, List<string> paths, List<Resource> held, Func<bool> stop)>();
             if (_earlyMenu is { Count: > 0 } menu)
-                parts.Add(("menu", menu, HeldCommon, () => _commonStarted));
+                parts.Add(("menu", menu, HeldCommon, () => _commonDone));
             if (_earlyRun is { Count: > 0 } savedRun)
-                parts.Add(("saved run, early", savedRun, HeldRun, () => _runStarted));
-            parts.Add(("Common", common, HeldCommon, () => _commonStarted));
+                parts.Add(("saved run, early", savedRun, HeldRun, () => _runDone));
+            // Each part loads on until the game's own session for it has completed: the game's
+            // sessions keep only a couple of slots meanwhile (AndroidLoadGate.GameBudget).
+            parts.Add(("Common", common, HeldCommon, () => _commonDone));
             // Scenes wait for the game's essential setup. Loading a scene with a C# script sets
             // up its class, and some classes read the game's text tables in their static setup
             // (NDailyRunScreen reads LocManager.Instance). Loaded before LocManager exists, that
@@ -342,20 +344,24 @@ internal static class AndroidCommonPrefetch
             // The run lists come from the main menu's deferred setup, the saved run's characters
             // from the menu's buttons; usually both there by now.
             var waited = System.Diagnostics.Stopwatch.StartNew();
-            while ((_runPaths == null || _savedCharacters == null) && !_runStarted && waited.Elapsed < TimeSpan.FromMinutes(2))
+            while ((_runPaths == null || _savedCharacters == null) && !_runDone && waited.Elapsed < TimeSpan.FromMinutes(2))
                 Thread.Sleep(50);
-            if (_runPaths is not { } run || _runStarted)
+            if (_runPaths is not { } run || _runDone)
                 return;
-            // The saved run's characters first (Continue), then the others; each path once.
+            // The saved run's characters first (Continue), then the others; each path once. The
+            // saved run's load on until the game's character set is in (it may be loading them
+            // right now); the others only until a run starts.
             var saved = _savedCharacters ?? new List<string>();
             var order = run.Keys.OrderBy(id => saved.Contains(id) ? 0 : 1).ToList();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var id in order)
             {
-                if (_runStarted)
+                var isSaved = saved.Contains(id);
+                if (_runDone || (_runStarted && !isSaved))
                     break;
                 var paths = run[id].Where(seen.Add).ToList();
-                Prefetch($"run ({id}{(saved.Contains(id) ? ", saved run" : "")})", paths, HeldRun, () => _runStarted);
+                Func<bool> stop = isSaved ? () => _runDone : () => _runStarted;
+                Prefetch($"run ({id}{(isSaved ? ", saved run" : "")})", paths, HeldRun, stop);
             }
         }
         catch (Exception ex)
@@ -368,10 +374,15 @@ internal static class AndroidCommonPrefetch
     // once loaded, until done or stop().
     internal static void Prefetch(string name, List<string> paths, List<Resource> held, Func<bool> stop)
     {
+        if (paths.Count == 0)
+            return;
         var started = System.Diagnostics.Stopwatch.StartNew();
         var queue = new Queue<string>(paths);
         var loading = new List<string>();
         int loaded = 0, failed = 0;
+        AndroidLoadGate.PrefetchStarted(); // the game's sessions keep fewer slots meanwhile
+        try
+        {
         while ((queue.Count > 0 || loading.Count > 0) && !stop())
         {
             while (loading.Count < AndroidLoadGate.PrefetchBudget && queue.TryDequeue(out var path))
@@ -400,6 +411,11 @@ internal static class AndroidCommonPrefetch
                 loading.RemoveAt(i);
             }
             Thread.Sleep(2);
+        }
+        }
+        finally
+        {
+            AndroidLoadGate.PrefetchEnded();
         }
         PatchHelper.Log($"[CommonPrefetch] {name}: {loaded} of {paths.Count} assets loaded ahead in {started.ElapsedMilliseconds} ms"
             + (failed > 0 ? $" ({failed} left to the game)" : "") + (stop() ? "; the game's own load took over the rest" : ""));

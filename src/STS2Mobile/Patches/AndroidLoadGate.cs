@@ -44,8 +44,20 @@ internal static class AndroidLoadGate
     internal static int GameBudget(object session, int ownRunning)
     {
         var others = Volatile.Read(ref _gameInFlight) - (GameSessions.TryGetValue(session, out var own) ? own : 0);
-        return Math.Max(LoaderThreads - others - ownRunning, 0);
+        // While the prefetch is loading the same lists, the game's sessions keep only a couple of
+        // slots: a game session moves on once per frame (request, then check, then collect, each
+        // a frame apart), so with 1,100 assets it is paced by the frame rate (Common took 13.8 s),
+        // while the prefetch thread checks every 2 ms. The session then mostly picks up what the
+        // prefetch already loaded, which costs it nothing (cached paths don't count).
+        var limit = Volatile.Read(ref _prefetching) > 0 ? GameSlotsWhilePrefetching : LoaderThreads;
+        return Math.Max(limit - others - ownRunning, 0);
     }
+
+    private const int GameSlotsWhilePrefetching = 2;
+    private static int _prefetching; // prefetch passes running
+
+    internal static void PrefetchStarted() => Interlocked.Increment(ref _prefetching);
+    internal static void PrefetchEnded() => Interlocked.Decrement(ref _prefetching);
 
     // Prefetch thread: how many requests the prefetch may have out right now.
     internal static int PrefetchBudget => Math.Max(LoaderThreads - Volatile.Read(ref _gameInFlight), 0);

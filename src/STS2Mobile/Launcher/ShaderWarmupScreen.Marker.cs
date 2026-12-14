@@ -45,7 +45,7 @@ internal sealed partial class ShaderWarmupScreen
             if (File.Exists(MarkerPath))
             {
                 var content = File.ReadAllText(MarkerPath).Trim();
-                if (content == WarmupFingerprint())
+                if (content == WarmupFingerprint() || UpgradesOldMarker(content))
                 {
                     PatchHelper.Log(Message.MarkerMatches(content));
                     return false;
@@ -73,9 +73,29 @@ internal sealed partial class ShaderWarmupScreen
     // shaders the game then compiled mid-play were the stutters.
     private static string WarmupFingerprint()
     {
-        var game = typeof(MegaCrit.Sts2.Core.Nodes.NGame).Assembly.ManifestModule.ModuleVersionId;
+        // The game's data pack (the shaders live there): its size and time. Not the game
+        // assembly's version id, which changes with every launcher update (the patched assembly
+        // is rebuilt), and made the warm-up run again after each one.
+        var pck = new FileInfo(LauncherGameFiles.PckPath(OS.GetUserDataDir()));
+        var game = pck.Exists ? $"{pck.Length}@{pck.LastWriteTimeUtc.Ticks}" : "no-pck";
         return string.Join("|", WarmupVersion, game, OS.GetVersion(),
             RenderingServer.GetVideoAdapterName(), RenderingServer.GetVideoAdapterApiVersion());
+    }
+
+    // A marker from dev92/dev93 named the game by its assembly's version id (a GUID) instead of the
+    // data pack. Everything else matching, that warm-up is still good: rewrite it in the new form
+    // instead of warming up again.
+    private static bool UpgradesOldMarker(string content)
+    {
+        var old = content.Split('|');
+        var now = WarmupFingerprint().Split('|');
+        if (old.Length != now.Length || old.Length < 2 || !Guid.TryParse(old[1], out _))
+            return false;
+        for (var i = 0; i < old.Length; i++)
+            if (i != 1 && old[i] != now[i])
+                return false;
+        WriteWarmupVersion();
+        return true;
     }
 
     private static void WriteWarmupVersion()

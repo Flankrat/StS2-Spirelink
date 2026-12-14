@@ -153,8 +153,9 @@ internal static class NativeBuildScreen
 
         var body = new Label
         {
-            Text = "Native mode compiles the game for your phone once after each update. It takes "
-                + "about 2 minutes, then the game restarts by itself without the stutters. "
+            Text = "Native mode compiles the game and converts its textures for your phone once after "
+                + "each update. It takes about 5 minutes and keeps about 1 GB of converted textures, "
+                + "then the game restarts by itself without the stutters. "
                 + "You can switch apps meanwhile; the notification keeps it going.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = new Color(1, 1, 1, 0.8f),

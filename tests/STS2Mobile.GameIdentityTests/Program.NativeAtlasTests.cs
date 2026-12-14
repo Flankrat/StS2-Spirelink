@@ -54,4 +54,23 @@ internal static partial class Program
         True(NativeAtlases.TryReadCtexImage(Ctex(0, 8, 8, 3, (uint)Image.Format.Dxt5, data), out _, out _, out var mips, out _, out _) && mips,
             "mipmap count > 0 means mipmaps");
     }
+
+    // The converted texture (NativeTextures) must be a .ctex Godot reads like the game's own:
+    // the original 36-byte header (size, flags) kept, then the ASTC image as a raw image.
+    private static void NativeTextureCtexWriterRoundTrips()
+    {
+        var original = Ctex(0, 8, 8, 3, (uint)Image.Format.BptcRgba, new byte[16]);
+        original[20] = 0x5A; // a flag bit, to see the header is copied as it is
+        var astc = new byte[] { 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+        using var stream = new MemoryStream();
+        NativeTextures.WriteCtex(stream, original, 8, 8, 3, Image.Format.Astc4X4, astc);
+        var written = stream.ToArray();
+        Equal(Convert.ToBase64String(original.AsSpan(0, 36).ToArray()), Convert.ToBase64String(written.AsSpan(0, 36).ToArray()), "header kept");
+        True(NativeAtlases.TryReadCtexImage(written, out var w, out var h, out var mips, out var format, out var data), "reads back");
+        Equal(8, w, "width");
+        Equal(8, h, "height");
+        True(mips, "mipmaps kept");
+        Equal(Image.Format.Astc4X4, format, "format");
+        Equal(Convert.ToBase64String(astc), Convert.ToBase64String(data), "data");
+    }
 }

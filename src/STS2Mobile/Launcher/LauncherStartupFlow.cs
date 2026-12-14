@@ -79,6 +79,8 @@ internal static partial class LauncherStartupFlow
         );
         var startupMode = StartupMode.CreateFromMarkers();
         AndroidMainMenuPreparation.ObserveCurrentMountedResourceSetIdentity();
+        // The native build's converted textures, mounted before the game loads any of them.
+        STS2Mobile.Native.NativeTextures.Install(STS2Mobile.PatchHelper.Log);
         return new StartupContext(
             game,
             gameNode,

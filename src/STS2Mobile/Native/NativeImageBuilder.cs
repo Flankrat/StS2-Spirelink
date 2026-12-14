@@ -16,7 +16,8 @@ namespace STS2Mobile.Native;
 //   3. libspirelink-lld.so:        LLVM linker, <name>.o -> <name>.dll.so (what Mono loads)
 // The result is installed as the active pairs in <user data>/aot, used from the next game start.
 // Takes a few minutes and ~1 GB of free space while it runs (each .s and .o is deleted as soon
-// as the next step has used it).
+// as the next step has used it). Then the atlases and textures are converted (NativeAtlases,
+// NativeTextures), which keeps ~1 GB more with the image.
 internal static class NativeImageBuilder
 {
     private static int _running;
@@ -97,7 +98,9 @@ internal static class NativeImageBuilder
     }
 
     // Compile, assemble and link for each captured assembly: the notification's progress steps.
-    private const int ExtraSteps = 2; // atlases converted, image installed
+    // Textures (NativeTextures) take as long as a good part of the code, so they get many steps.
+    private const int TextureSteps = 100;
+    private const int ExtraSteps = 2 + TextureSteps; // atlases converted, textures, image installed
     private static int _totalSteps = 6 + ExtraSteps;
     // Steps finished per assembly, so a skipped one adds only its remaining steps.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> AssemblySteps = new(StringComparer.Ordinal);
@@ -221,7 +224,42 @@ internal static class NativeImageBuilder
                 // without pages.txt the folder is never used anyway
             }
         }
-        Progress("Installing", stepFinished: true);
+        Progress("Converting the game's textures", stepFinished: true);
+
+        // The game's other textures, the same way (NativeTextures): resource packs in the image
+        // folder, mounted at game start. A failure only means they load the old way.
+        var reported = 0;
+        try
+        {
+            NativeTextures.Convert(staging, log, (done, total) =>
+            {
+                // TextureSteps steps over all textures; only when a whole one more is reached.
+                var steps = total == 0 ? TextureSteps : done * TextureSteps / total;
+                while (Volatile.Read(ref reported) < steps)
+                {
+                    var before = Volatile.Read(ref reported);
+                    if (Interlocked.CompareExchange(ref reported, before + 1, before) == before)
+                        Progress($"Converting the game's textures, {done}/{total}", stepFinished: true);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            log($"[Textures] converting the textures failed; they load the old way: {ex.Message}");
+            try
+            {
+                Directory.Delete(Path.Combine(staging, NativeTextures.FolderName), recursive: true);
+            }
+            catch
+            {
+                // without textures.txt the folder is never used anyway
+            }
+        }
+        // Steps a short or failed run didn't reach, so the bar ends in the same place.
+        for (; reported < TextureSteps; reported++)
+            Progress("Converting the game's textures", stepFinished: true);
+        // Not a step of its own: the texture steps cover up to here, "Done" comes after the move.
+        Progress("Installing", stepFinished: false);
 
         // Install: each assembly and manifest goes with its code, then the folder is swapped in.
         foreach (var name in built)

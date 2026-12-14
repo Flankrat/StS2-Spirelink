@@ -58,6 +58,7 @@ internal static class AndroidAssetPreloadPatches
             PatchHelper.Method(typeof(AndroidAssetPreloadPatches), nameof(FinalizeLoadingPrefix))));
         harmony.Patch(status, prefix: new HarmonyMethod(
             PatchHelper.Method(typeof(AndroidAssetPreloadPatches), nameof(CheckLoadingStatusPrefix))));
+
         PatchHelper.Log($"[AssetPreload] Frame budgets installed: inFlight={MaximumInFlight} "
             + $"finalize={MaximumFinalizationsPerFrame} syncFallback={MaximumSynchronousFallbacksPerPass} budgetMs={WorkBudgetMilliseconds}");
     }
@@ -88,11 +89,35 @@ internal static class AndroidAssetPreloadPatches
             }).ToArray();
     }
 
-    // A session other than the bounded one: let the game's own method run. Only once every atlas
-    // is loaded up front (the native build's converted pages, NativeAtlases): otherwise atlases
-    // build on demand on the loader threads, and many at once hang the game (AtlasManager isn't
-    // thread-safe), which the cap prevents.
-    private static bool Unbounded(string name) => name != BoundedSessionName && Native.NativeAtlases.Ready;
+    // Whether another session is waiting behind the current one. The game's loader (NAssetLoader)
+    // runs one session at a time, in order: a room, act or character load queued while Common is
+    // still loading waits for all of it, behind a black screen. Read from the loader's own queue
+    // (NAssetLoader._instance._sessions) by reflection, so no further patch on the game.
+    private static readonly FieldInfo LoaderInstance =
+        typeof(MegaCrit.Sts2.Core.Nodes.NAssetLoader).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic);
+    private static readonly FieldInfo LoaderSessions =
+        typeof(MegaCrit.Sts2.Core.Nodes.NAssetLoader).GetField("_sessions", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    private static bool SessionWaiting()
+    {
+        try
+        {
+            return LoaderSessions?.GetValue(LoaderInstance?.GetValue(null)) is ConcurrentQueue<AssetLoadingSession> queue
+                && !queue.IsEmpty;
+        }
+        catch (Exception)
+        {
+            return false; // can't tell: Common stays bounded, as before
+        }
+    }
+
+    // Let the game's own method run (full speed) for this session? Only once every atlas is loaded
+    // up front (the native build's converted pages, NativeAtlases): otherwise atlases build on
+    // demand on the loader threads, and many at once hang the game (AtlasManager isn't
+    // thread-safe), which the cap prevents. Then: every awaited session, and Common too while
+    // another session waits behind it; Common stays bounded only while the player is on the menu.
+    private static bool Unbounded(string name) =>
+        Native.NativeAtlases.Ready && (name != BoundedSessionName || SessionWaiting());
 
     private static bool ProcessLoadingQueuePrefix(Queue<string> ____loading,
         Queue<string> ____toLoad, Queue<string> ____finalizing,

@@ -100,7 +100,9 @@ internal static class NativeImageBuilder
     // Compile, assemble and link for each captured assembly: the notification's progress steps.
     // Textures (NativeTextures) take as long as a good part of the code, so they get many steps.
     private const int TextureSteps = 100;
-    private const int ExtraSteps = 2 + TextureSteps; // atlases converted, textures, image installed
+    // Scenes (NativeScenes): loading and saving ~1,000 of them takes a minute or two.
+    private const int SceneSteps = 30;
+    private const int ExtraSteps = 2 + TextureSteps + SceneSteps; // atlases, textures, scenes, image installed
     private static int _totalSteps = 6 + ExtraSteps;
     // Steps finished per assembly, so a skipped one adds only its remaining steps.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> AssemblySteps = new(StringComparer.Ordinal);
@@ -261,6 +263,37 @@ internal static class NativeImageBuilder
         // Steps a short or failed run didn't reach, so the bar ends in the same place.
         for (; reported < TextureSteps; reported++)
             Progress("Converting the game's textures", stepFinished: true);
+
+        // The game's text scenes to binary (NativeScenes), the same way: packs mounted at game
+        // start. A failure only means they load as text.
+        var sceneSteps = 0;
+        try
+        {
+            NativeScenes.Convert(staging, log, (done, total) =>
+            {
+                var steps = total == 0 ? SceneSteps : done * SceneSteps / total;
+                while (Volatile.Read(ref sceneSteps) < steps)
+                {
+                    var before = Volatile.Read(ref sceneSteps);
+                    if (Interlocked.CompareExchange(ref sceneSteps, before + 1, before) == before)
+                        Progress($"Converting the game's scenes, {done}/{total}", stepFinished: true);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            log($"[Scenes] converting the scenes failed; they load as text: {ex.Message}");
+            try
+            {
+                Directory.Delete(Path.Combine(staging, NativeScenes.FolderName), recursive: true);
+            }
+            catch
+            {
+                // without scenes.txt the folder is never used anyway
+            }
+        }
+        for (; sceneSteps < SceneSteps; sceneSteps++)
+            Progress("Converting the game's scenes", stepFinished: true);
         // Not a step of its own: the texture steps cover up to here, "Done" comes after the move.
         Progress("Installing", stepFinished: false);
 

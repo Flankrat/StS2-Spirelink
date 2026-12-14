@@ -180,10 +180,11 @@ internal static class NativeBuildScreen
 
         var body = new Label
         {
-            Text = "Native mode compiles the game and converts its textures for your phone once after "
-                + "each update. It takes about 5 minutes and keeps about 1 GB of converted textures, "
+            Text = "Native mode compiles the game and converts its textures and scenes for your phone once "
+                + "after each update. It takes about 6 minutes and keeps about 1 GB of converted files, "
                 + "then the game restarts by itself without the stutters. "
-                + "You can switch apps meanwhile; the notification keeps it going.",
+                + "You can switch apps meanwhile (the notification keeps it going), except for the last "
+                + "step, converting the scenes, which only runs while Spirelink is open.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             Modulate = new Color(1, 1, 1, 0.8f),
         };

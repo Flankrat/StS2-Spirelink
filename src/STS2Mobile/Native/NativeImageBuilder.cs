@@ -276,7 +276,7 @@ internal static class NativeImageBuilder
                 {
                     var before = Volatile.Read(ref sceneSteps);
                     if (Interlocked.CompareExchange(ref sceneSteps, before + 1, before) == before)
-                        Progress($"Converting the game's scenes, {done}/{total}", stepFinished: true);
+                        Progress($"Converting the game's scenes, {done}/{total} (keep Spirelink open)", stepFinished: true);
                 }
             });
         }

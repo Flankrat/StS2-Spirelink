@@ -1,0 +1,20 @@
+diff --git a/core/io/file_access_pack.cpp b/core/io/file_access_pack.cpp
+index 244469e..45eb67e 100644
+--- a/core/io/file_access_pack.cpp
++++ b/core/io/file_access_pack.cpp
+@@ -516,6 +516,15 @@ Error DirAccessPack::list_dir_begin() {
+ 	}
+ 
+ 	for (const String &E : current->files) {
++#ifdef ANDROID_ENABLED
++		// Spirelink: the phone's binary scene copies come with "<scene>.tscn.remap" files next to
++		// the game's own .tscn (which stays). Games list folders and use every file in them (the
++		// game picks background layers this way), so a remap file next to its original is hidden:
++		// listings look exactly as the game shipped them.
++		if (E.ends_with(".remap") && current->files.has(E.get_basename())) {
++			continue;
++		}
++#endif
+ 		list_files.push_back(E);
+ 	}
+ 

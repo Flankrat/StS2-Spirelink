@@ -1,0 +1,18 @@
+diff --git a/main/main.cpp b/main/main.cpp
+index 62dafe8..6b33ea8 100644
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -1954,6 +1954,13 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+ 		} else {
+ 			int worker_threads = GLOBAL_GET("threading/worker_pool/max_threads");
+ 			float low_priority_ratio = GLOBAL_GET("threading/worker_pool/low_priority_thread_ratio");
++#ifdef ANDROID_ENABLED
++			// Spirelink: threaded resource loads run as low-priority tasks, and the default ratio
++			// (0.3) leaves only 2 of a phone's 8 pool threads for them (a desktop CPU with 28 gets
++			// 8). The game preloads hundreds of assets behind its loading screens, so on a phone
++			// they queued on 2 threads. Use the editor's ratio, which still keeps 2 for the rest.
++			low_priority_ratio = MAX(low_priority_ratio, 0.75f);
++#endif
+ 			WorkerThreadPool::get_singleton()->init(worker_threads, low_priority_ratio);
+ 		}
+ #else

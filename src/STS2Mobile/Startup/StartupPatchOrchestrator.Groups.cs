@@ -41,7 +41,6 @@ internal static partial class StartupPatchOrchestrator
                 new("Android Common prefetch at startup", AndroidCommonPrefetch.Apply),
                 new("Android missed assets remembered", AndroidMissedAssets.Apply),
                 new("Android shorter fades", AndroidTransitionPatches.Apply),
-                new("Android VFX pipeline warm-up", AndroidVfxWarmup.Apply),
                 new("Android next room loaded ahead", AndroidNextRoomPrefetch.Apply),
                 new("Deferred main-menu preload experiment", DeferredPreloadExperimentPatches.Apply),
                 new("Dev console Android fallback", DevConsolePatches.Apply),

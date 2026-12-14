@@ -97,6 +97,7 @@ internal static class AndroidCommonPrefetch
             PatchHelper.Log($"[CommonPrefetch] saved run's characters not read: {ex.Message}");
         }
         _savedCharacters = ids;
+        SaveLines(SavedRunPath, ids); // the next start loads these characters first
     }
 
     private static string ListPath => Path.Combine(new Native.NativeModeFiles(OS.GetDataDir()).Image, Native.NativeAtlases.FolderName, ListFile);
@@ -119,6 +120,12 @@ internal static class AndroidCommonPrefetch
             // (res://images/atlases/<atlas>.sprites/...) need it now. Registering a second one
             // later is harmless: the first that recognizes a path loads it.
             ResourceLoader.AddResourceFormatLoader(new AtlasResourceLoader(), atFront: true);
+            // The last run's characters, as the last start saw them on the menu's Continue
+            // button, with their run lists: loaded right after the menu's own assets.
+            _earlyRun = SavedRunPaths();
+            _earlyMenu = File.Exists(MenuListPath)
+                ? File.ReadAllLines(MenuListPath).Where(l => l.StartsWith("res://", StringComparison.Ordinal)).ToList()
+                : null;
             Start(paths, "saved list, before the save sync");
         }
         catch (Exception ex)
@@ -137,6 +144,7 @@ internal static class AndroidCommonPrefetch
             AndroidGameplayAssets.AddToCommon(); // power icons, orbs, ... (needs the converted atlases)
             var paths = CommonPaths();
             SaveList(paths); // also when the build saved one: the game's own setup is the reference
+            SaveLines(MenuListPath, AssetSets.MainMenuEssentials.ToList());
             if (ready)
                 Start(paths, "after the game's setup");
         }
@@ -161,6 +169,8 @@ internal static class AndroidCommonPrefetch
                 if (method.Invoke(null, new object[] { new[] { character }, false }) is IEnumerable<string> paths)
                     lists[character.Id.Entry] = paths.Distinct(StringComparer.Ordinal).ToList();
             _runPaths = lists;
+            foreach (var (id, paths) in lists)
+                SaveLines(RunListPath(id), paths); // for the next start's early load
         }
         catch (Exception ex)
         {
@@ -177,9 +187,53 @@ internal static class AndroidCommonPrefetch
         return true;
     }
 
-    // The game's Common session paths: CommonAssets + MainMenuSet (PreloadManager.LoadCommonAndMainMenuAssets).
+    // The game's Common session paths: CommonAssets + MainMenuSet (PreloadManager.LoadCommonAndMainMenuAssets),
+    // after the menu's first assets (MainMenuEssentials, which the menu waits for: 2.7 s on a phone).
     private static List<string> CommonPaths() =>
-        AssetSets.CommonAssets.Concat(AssetSets.MainMenuSet).Distinct(StringComparer.Ordinal).OrderBy(p => p, StringComparer.Ordinal).ToList();
+        AssetSets.MainMenuEssentials
+            .Concat(AssetSets.CommonAssets.Concat(AssetSets.MainMenuSet).OrderBy(p => p, StringComparer.Ordinal))
+            .Distinct(StringComparer.Ordinal).ToList();
+
+    private const string SavedRunFile = "saved-run.txt";
+    private static string RunListPath(string character) => Path.Combine(Path.GetDirectoryName(ListPath), $"run-{character}.txt");
+    private static string SavedRunPath => Path.Combine(Path.GetDirectoryName(ListPath), SavedRunFile);
+    private static volatile List<string> _earlyRun; // the saved run's assets, from the last start's files
+    // The menu's first assets (AssetSets.MainMenuEssentials, which the menu waits for), from the last start.
+    private static string MenuListPath => Path.Combine(Path.GetDirectoryName(ListPath), "menu-assets.txt");
+    private static volatile List<string> _earlyMenu;
+
+    // The saved run's characters' run assets, from files the last start wrote (null if none).
+    private static List<string> SavedRunPaths()
+    {
+        if (!File.Exists(SavedRunPath))
+            return null;
+        var paths = new List<string>();
+        foreach (var id in File.ReadAllLines(SavedRunPath).Where(l => l.Length > 0))
+            if (File.Exists(RunListPath(id)))
+                paths.AddRange(File.ReadAllLines(RunListPath(id)).Where(l => l.StartsWith("res://", StringComparison.Ordinal)));
+        return paths.Count > 0 ? paths.Distinct(StringComparer.Ordinal).ToList() : null;
+    }
+
+    // Writes a list next to the converted atlases (whole file or nothing), off the main thread.
+    private static void SaveLines(string file, IReadOnlyCollection<string> lines)
+    {
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                if (!Directory.Exists(Path.GetDirectoryName(file)))
+                    return;
+                if (File.Exists(file) && File.ReadAllLines(file).SequenceEqual(lines))
+                    return;
+                File.WriteAllLines(file + ".tmp", lines);
+                File.Move(file + ".tmp", file, overwrite: true);
+            }
+            catch (Exception)
+            {
+                // the next start falls back to the game's own order
+            }
+        });
+    }
 
     // Native build (background thread): writes the list into the new image, so the very first
     // start after a build already starts early. The build runs once the game has reached its
@@ -233,6 +287,12 @@ internal static class AndroidCommonPrefetch
     {
         try
         {
+            // First what the player waits for soonest: the menu's own assets, then the run they
+            // can continue (both from the last start's files; on a first start only Common).
+            if (_earlyMenu is { Count: > 0 } menu)
+                Prefetch("menu", menu, HeldCommon, () => _commonStarted);
+            if (_earlyRun is { Count: > 0 } savedRun)
+                Prefetch("saved run, early", savedRun, HeldRun, () => _runStarted);
             Prefetch("Common", common, HeldCommon, () => _commonStarted);
             // The run lists come from the main menu's deferred setup, the saved run's characters
             // from the menu's buttons; usually both there by now.

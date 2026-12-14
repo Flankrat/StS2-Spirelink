@@ -89,6 +89,7 @@ internal static partial class LauncherDiagnostics
         yield return new DiagnosticAttachment(LaunchAttempt(dataDir), SmallAttachmentMaxChars);
         yield return new DiagnosticAttachment(StartupTimeline(dataDir), SmallAttachmentMaxChars);
         yield return new DiagnosticAttachment(AndroidUncaughtException(dataDir), SmallAttachmentMaxChars);
+        yield return new DiagnosticAttachment(StartupFailure(dataDir), SmallAttachmentMaxChars);
         yield return new DiagnosticAttachment(BootstrapTrace(), LargeAttachmentMaxChars);
         yield return new DiagnosticAttachment(StartupSceneSnapshot(dataDir), LargeAttachmentMaxChars);
     }
@@ -389,5 +390,7 @@ internal static partial class LauncherDiagnostics
     private static DiagnosticFile SteamAuthFailure(string dataDir) => new("Steam auth failure", Path.Combine(dataDir, LauncherStorageNames.SteamAuthFailure));
     private static DiagnosticFile ShaderWarmupStatus(string dataDir) => new("Shader warmup status", Path.Combine(dataDir, LauncherStorageNames.ShaderWarmupStatus));
     private static DiagnosticFile StartupTimeline(string dataDir) => new("Startup timeline", Path.Combine(dataDir, LauncherStorageNames.StartupTimeline));
+    // The full exception (with stack) of the last failed game startup; logcat alone is lost once the process restarts.
+    private static DiagnosticFile StartupFailure(string dataDir) => new("Game startup failure", Path.Combine(dataDir, LauncherStorageNames.StartupFailure));
     private static DiagnosticFile StartupSceneSnapshot(string dataDir) => new("Startup scene snapshot", Path.Combine(dataDir, LauncherStorageNames.StartupSceneSnapshot));
 }

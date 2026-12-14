@@ -46,6 +46,18 @@ internal static partial class LauncherGameStartupRecovery
     )
     {
         PatchHelper.Log($"{logPrefix}: {ex}");
+        // Also to a file the log report includes: logcat only keeps the newest process, so the
+        // stack of a failed start was gone by the time the report was made.
+        try
+        {
+            System.IO.File.WriteAllText(
+                System.IO.Path.Combine(OS.GetUserDataDir(), LauncherStorageNames.StartupFailure),
+                $"UTC: {DateTime.UtcNow:O}\n{logPrefix}\n{ex}\n");
+        }
+        catch (Exception)
+        {
+            // logcat still has it
+        }
         ui.ShowFailure(createUpdate(ex));
     }
 }

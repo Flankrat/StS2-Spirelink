@@ -131,6 +131,10 @@ internal sealed partial class ShaderWarmupScreen
             Size = new Vector2I(ViewportWidth, ViewportHeight),
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
             TransparentBg = true,
+            // Same 2D target settings as the game window, so the pipelines built here are the
+            // ones the game asks for (they are keyed by the target's format and sample count).
+            UseHdr2D = (Engine.GetMainLoop() as SceneTree)?.Root.UseHdr2D ?? false,
+            Msaa2D = (Engine.GetMainLoop() as SceneTree)?.Root.Msaa2D ?? Viewport.Msaa.Disabled,
         };
         private static ImageTexture CreateWhiteTexture()
         {

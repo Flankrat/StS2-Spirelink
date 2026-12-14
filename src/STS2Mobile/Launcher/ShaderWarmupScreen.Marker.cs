@@ -22,13 +22,13 @@ internal sealed partial class ShaderWarmupScreen
             if (File.Exists(MarkerPath))
             {
                 var content = File.ReadAllText(MarkerPath).Trim();
-                if (content == WarmupVersion.ToString())
+                if (content == WarmupFingerprint())
                 {
                     PatchHelper.Log(Message.MarkerMatches(content));
                     return false;
                 }
 
-                PatchHelper.Log(Message.MarkerMismatch(content, WarmupVersion));
+                PatchHelper.Log(Message.MarkerMismatch(content, WarmupFingerprint()));
             }
             else
             {
@@ -44,11 +44,22 @@ internal sealed partial class ShaderWarmupScreen
         }
     }
 
+    // What the warm-up's result depends on: the warm-up itself, the game build (its shaders), the
+    // Android version and the GPU driver (a new driver drops the saved pipelines). Once only the
+    // warm-up version was stored, so it never ran again after a game or Android update, and the
+    // shaders the game then compiled mid-play were the stutters.
+    private static string WarmupFingerprint()
+    {
+        var game = typeof(MegaCrit.Sts2.Core.Nodes.NGame).Assembly.ManifestModule.ModuleVersionId;
+        return string.Join("|", WarmupVersion, game, OS.GetVersion(),
+            RenderingServer.GetVideoAdapterName(), RenderingServer.GetVideoAdapterApiVersion());
+    }
+
     private static void WriteWarmupVersion()
     {
         try
         {
-            File.WriteAllText(MarkerPath, WarmupVersion.ToString());
+            File.WriteAllText(MarkerPath, WarmupFingerprint());
         }
         catch (Exception ex)
         {
@@ -135,8 +146,8 @@ internal sealed partial class ShaderWarmupScreen
     {
         internal static string MarkerCheckFailed(Exception ex) => $"[ShaderWarmup] NeedsWarmup check failed: {ex.Message}";
         internal static string MarkerMissing() => "[ShaderWarmup] NeedsWarmup=true (no marker file)";
-        internal static string MarkerMatches(string content) => $"[ShaderWarmup] NeedsWarmup=false (marker v{content} matches)";
-        internal static string MarkerMismatch(string content, int expectedVersion) => $"[ShaderWarmup] NeedsWarmup=true (marker v{content} != v{expectedVersion})";
+        internal static string MarkerMatches(string content) => $"[ShaderWarmup] NeedsWarmup=false (marker {content} matches)";
+        internal static string MarkerMismatch(string content, string expected) => $"[ShaderWarmup] NeedsWarmup=true (marker {content} != {expected}: the warm-up, game, Android version or GPU driver changed)";
         internal static string MarkerWriteFailed(Exception ex) => $"[ShaderWarmup] Failed to write version marker: {ex.Message}";
     }
 }

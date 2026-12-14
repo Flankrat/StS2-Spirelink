@@ -1,5 +1,5 @@
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index eb7d27e..eb4ab03 100644
+index eb7d27e..0f4f762 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -6286,6 +6286,15 @@ void RenderingDevice::swap_buffers(bool p_present) {
@@ -18,7 +18,22 @@ index eb7d27e..eb4ab03 100644
  }
  
  void RenderingDevice::submit() {
-@@ -6912,6 +6921,18 @@ Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
+@@ -6903,8 +6912,14 @@ Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
+ 	if (FileAccess::exists(pipeline_cache_file_path)) {
+ 		Error file_error;
+ 		Vector<uint8_t> file_data = FileAccess::get_file_as_bytes(pipeline_cache_file_path, &file_error);
++#ifdef ANDROID_ENABLED
++		print_line(vformat("[PipelineCache] loaded %d KiB from the last starts", file_data.size() / 1024));
++#endif
+ 		return file_data;
+ 	} else {
++#ifdef ANDROID_ENABLED
++		print_line("[PipelineCache] none saved yet");
++#endif
+ 		return Vector<uint8_t>();
+ 	}
+ }
+@@ -6912,6 +6927,18 @@ Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
  void RenderingDevice::_update_pipeline_cache(bool p_closing) {
  	_THREAD_SAFE_METHOD_
  
@@ -37,7 +52,7 @@ index eb7d27e..eb4ab03 100644
  	{
  		bool still_saving = pipeline_cache_save_task != WorkerThreadPool::INVALID_TASK_ID && !WorkerThreadPool::get_singleton()->is_task_completed(pipeline_cache_save_task);
  		if (still_saving) {
-@@ -6935,8 +6956,16 @@ void RenderingDevice::_update_pipeline_cache(bool p_closing) {
+@@ -6935,8 +6962,16 @@ void RenderingDevice::_update_pipeline_cache(bool p_closing) {
  		if (p_closing) {
  			must_save = difference > 0;
  		} else {
@@ -54,6 +69,26 @@ index eb7d27e..eb4ab03 100644
  		}
  
  		if (must_save) {
+@@ -6963,12 +6998,19 @@ void RenderingDevice::_save_pipeline_cache(void *p_data) {
+ 	if (cache_blob.is_empty()) {
+ 		return;
+ 	}
++#ifdef ANDROID_ENABLED
++	const uint64_t save_started = OS::get_singleton()->get_ticks_usec();
++#endif
+ 	print_verbose(vformat("Updated PSO cache (%.1f MiB)", cache_blob.size() / (1024.0f * 1024.0f)));
+ 
+ 	Ref<FileAccess> f = FileAccess::open(self->pipeline_cache_file_path, FileAccess::WRITE, nullptr);
+ 	if (f.is_valid()) {
+ 		f->store_buffer(cache_blob);
+ 	}
++#ifdef ANDROID_ENABLED
++	// Spirelink: always logged on Android, so a log shows the cache being saved (and loaded below).
++	print_line(vformat("[PipelineCache] saved %d KiB in %d ms", cache_blob.size() / 1024, (OS::get_singleton()->get_ticks_usec() - save_started) / 1000));
++#endif
+ }
+ 
+ template <typename T>
 diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
 index b6e589e..3460917 100644
 --- a/servers/rendering/rendering_device.h

@@ -190,6 +190,26 @@ internal static class NativeImageBuilder
             throw ex.Flatten().InnerExceptions[0];
         }
 
+        // The game's atlases, converted for the phone's GPU (NativeAtlases). They go in the image
+        // folder, so they are kept and removed with it. A failure only means they load the old way.
+        try
+        {
+            Progress("Converting the game's atlases", stepFinished: false);
+            NativeAtlases.Convert(staging, log);
+        }
+        catch (Exception ex)
+        {
+            log($"[Atlases] converting the atlases failed; they load the old way: {ex.Message}");
+            try
+            {
+                Directory.Delete(Path.Combine(staging, NativeAtlases.FolderName), recursive: true);
+            }
+            catch
+            {
+                // without pages.txt the folder is never used anyway
+            }
+        }
+
         // Install: each assembly and manifest goes with its code, then the folder is swapped in.
         foreach (var name in built)
         {

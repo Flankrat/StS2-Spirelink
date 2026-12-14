@@ -37,6 +37,15 @@ internal static class AndroidAtlasCompatibilityPatches
         );
         PatchHelper.Patch(
             harmony,
+            typeof(AtlasManager),
+            nameof(AtlasManager.LoadEssentialAtlases),
+            prefix: PatchHelper.Method(
+                typeof(AndroidAtlasCompatibilityPatches),
+                nameof(LoadEssentialAtlasesPrefix)
+            )
+        );
+        PatchHelper.Patch(
+            harmony,
             typeof(AtlasResourceLoader),
             nameof(AtlasResourceLoader._Exists),
             prefix: PatchHelper.Method(
@@ -90,10 +99,26 @@ internal static class AndroidAtlasCompatibilityPatches
         }
     }
 
+    // Before the game's first atlas loads (startup): the converted (ASTC) pages, when the native
+    // build made them, go in the resource cache under the original paths (NativeAtlases).
+    private static void LoadEssentialAtlasesPrefix()
+    {
+        if (OperatingSystem.IsAndroid())
+            Native.NativeAtlases.Install(PatchHelper.Log);
+    }
+
     private static bool LoadAllAtlasesPrefix()
     {
         if (!OperatingSystem.IsAndroid())
             return true;
+
+        // With the converted pages there's no RGBA expansion: load them all up front, like the
+        // desktop game, so no loader thread ever builds an atlas on demand.
+        if (Native.NativeAtlases.Install(PatchHelper.Log))
+        {
+            PatchHelper.Log("[AndroidAtlasCompat] Loading all atlases up front (converted to ASTC by the native build)");
+            return true;
+        }
 
         int invalidated = InvalidateFallbackResolutionCache();
         PatchHelper.Log(

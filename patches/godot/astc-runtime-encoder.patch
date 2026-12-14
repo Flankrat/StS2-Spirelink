@@ -1,0 +1,76 @@
+diff --git a/modules/astcenc/SCsub b/modules/astcenc/SCsub
+index bb8bc8d..3bf9a43 100644
+--- a/modules/astcenc/SCsub
++++ b/modules/astcenc/SCsub
+@@ -43,7 +43,9 @@ env_thirdparty = env_astcenc.Clone()
+ env_thirdparty.disable_warnings()
+ 
+ # Build the encoder only for editor builds
+-astc_encoder = env.editor_build
++# Spirelink: and for Android, which converts the game's desktop (BPTC) atlases to ASTC on the
++# phone, once per game update, so they can be loaded at startup like on desktop.
++astc_encoder = env.editor_build or env["platform"] == "android"
+ 
+ if not astc_encoder:
+     env_thirdparty.Append(CPPDEFINES=[("ASTCENC_DECOMPRESS_ONLY")])
+diff --git a/modules/astcenc/image_compress_astcenc.cpp b/modules/astcenc/image_compress_astcenc.cpp
+index c074f3e..0b3dcb9 100644
+--- a/modules/astcenc/image_compress_astcenc.cpp
++++ b/modules/astcenc/image_compress_astcenc.cpp
+@@ -35,7 +35,7 @@
+ 
+ #include <astcenc.h>
+ 
+-#ifdef TOOLS_ENABLED
++#if defined(TOOLS_ENABLED) || defined(ANDROID_ENABLED)
+ void _compress_astc(Image *r_img, Image::ASTCFormat p_format) {
+ 	const uint64_t start_time = OS::get_singleton()->get_ticks_msec();
+ 
+@@ -104,7 +104,12 @@ void _compress_astc(Image *r_img, Image::ASTCFormat p_format) {
+ 	config.block_y = block_y;
+ 	config.profile = profile;
+ 
++#ifdef TOOLS_ENABLED
+ 	const float quality = ASTCENC_PRE_MEDIUM;
++#else
++	// Spirelink: on the phone, fast is plenty for UI sprites and several times quicker.
++	const float quality = ASTCENC_PRE_FAST;
++#endif
+ 	astcenc_error status = astcenc_config_init(profile, block_x, block_y, 1, quality, 0, &config);
+ 	ERR_FAIL_COND_MSG(status != ASTCENC_SUCCESS,
+ 			vformat("astcenc: Configuration initialization failed: %s.", astcenc_get_error_string(status)));
+@@ -172,7 +177,7 @@ void _compress_astc(Image *r_img, Image::ASTCFormat p_format) {
+ 
+ 	print_verbose(vformat("astcenc: Encoding took %d ms.", OS::get_singleton()->get_ticks_msec() - start_time));
+ }
+-#endif // TOOLS_ENABLED
++#endif // TOOLS_ENABLED || ANDROID_ENABLED
+ 
+ void _decompress_astc(Image *r_img) {
+ 	const uint64_t start_time = OS::get_singleton()->get_ticks_msec();
+diff --git a/modules/astcenc/image_compress_astcenc.h b/modules/astcenc/image_compress_astcenc.h
+index 21e96c0..c49d17c 100644
+--- a/modules/astcenc/image_compress_astcenc.h
++++ b/modules/astcenc/image_compress_astcenc.h
+@@ -32,7 +32,7 @@
+ 
+ #include "core/io/image.h"
+ 
+-#ifdef TOOLS_ENABLED
++#if defined(TOOLS_ENABLED) || defined(ANDROID_ENABLED)
+ void _compress_astc(Image *r_img, Image::ASTCFormat p_format);
+ #endif
+ 
+diff --git a/modules/astcenc/register_types.cpp b/modules/astcenc/register_types.cpp
+index ca0f317..5194cb9 100644
+--- a/modules/astcenc/register_types.cpp
++++ b/modules/astcenc/register_types.cpp
+@@ -37,7 +37,7 @@ void initialize_astcenc_module(ModuleInitializationLevel p_level) {
+ 		return;
+ 	}
+ 
+-#ifdef TOOLS_ENABLED
++#if defined(TOOLS_ENABLED) || defined(ANDROID_ENABLED)
+ 	Image::_image_compress_astc_func = _compress_astc;
+ #endif
+ 

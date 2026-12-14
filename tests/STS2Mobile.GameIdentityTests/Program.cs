@@ -197,6 +197,8 @@ internal static partial class Program
             ("report redaction hides a typed account name", ReportRedactionHidesTypedAccountName),
             ("join list names are escaped", JoinListNamesAreEscaped),
             ("report redaction hides the signed-in account name", ReportRedactionHidesSuccessfulSignInName),
+            ("native atlas ctex reader reads a raw image", NativeAtlasCtexReaderReadsARawImage),
+            ("native atlas ctex reader skips what it can't convert", NativeAtlasCtexReaderSkipsWhatItCantConvert),
             ("relay settings errors never quote the line", RelaySettingsErrorsNeverQuoteTheLine),
             ("LAN host names are cleaned", LanHostnamesAreCleaned),
             ("workshop file entries stay inside the item folder", WorkshopFileEntriesMustBeInsideTheItemFolder),

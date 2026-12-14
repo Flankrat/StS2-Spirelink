@@ -22,12 +22,6 @@ internal static class AndroidAssetPreloadPatches
     internal const int MaximumSynchronousFallbacksPerPass = 1;
     private const int MaximumRequestCandidatesPerFrame = 64;
     private const double WorkBudgetMilliseconds = 4;
-    // Only this session is bounded: the game queues it right as the main menu appears and
-    // doesn't wait for it, so its bursts would stutter the menu. Every other session (rooms,
-    // acts, characters) is awaited behind a black or loading screen, where nothing on screen
-    // can stutter, so it runs the game's own code at full speed. Bounding those too made each
-    // room load several times slower (the black screen between fights).
-    internal const string BoundedSessionName = "Common";
     // Check the actual member shape while retaining the game's visibility.
     private const BindingFlags TargetMemberFlags =
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -47,7 +41,6 @@ internal static class AndroidAssetPreloadPatches
         RequireField(type, "_cache", typeof(ConcurrentDictionary<string, Resource>));
         RequireField(type, "_totalLoaded", typeof(int));
         RequireField(type, "_assetCache", typeof(AssetCache));
-        RequireField(type, "_name", typeof(string));
         var request = RequireMethod(type, "ProcessLoadingQueue");
         var finalize = RequireMethod(type, "FinalizeLoading");
         var status = RequireMethod(type, "CheckLoadingStatus");
@@ -87,14 +80,10 @@ internal static class AndroidAssetPreloadPatches
             }).ToArray();
     }
 
-    // A session other than the bounded one: let the game's own method run.
-    private static bool Unbounded(string name) => name != BoundedSessionName;
-
     private static bool ProcessLoadingQueuePrefix(Queue<string> ____loading,
         Queue<string> ____toLoad, Queue<string> ____finalizing,
-        ConcurrentDictionary<string, Resource> ____cache, string ____name)
+        ConcurrentDictionary<string, Resource> ____cache)
     {
-        if (Unbounded(____name)) return true;
         // Cache hits are cheap; let a cached session advance without imposing
         // the I/O concurrency limit on every already-loaded path.
         var budget = new AssetPreloadFrameBudget(MaximumRequestCandidatesPerFrame, WorkBudgetMilliseconds);
@@ -110,9 +99,8 @@ internal static class AndroidAssetPreloadPatches
     }
 
     private static bool FinalizeLoadingPrefix(Queue<string> ____finalizing,
-        ConcurrentDictionary<string, Resource> ____cache, ref int ____totalLoaded, string ____name)
+        ConcurrentDictionary<string, Resource> ____cache, ref int ____totalLoaded)
     {
-        if (Unbounded(____name)) return true;
         var budget = new AssetPreloadFrameBudget(MaximumFinalizationsPerFrame, WorkBudgetMilliseconds);
         while (____finalizing.Count > 0 && budget.TryBeginItem()
             && ____finalizing.TryDequeue(out var path))
@@ -132,9 +120,8 @@ internal static class AndroidAssetPreloadPatches
 
     private static bool CheckLoadingStatusPrefix(Queue<string> ____loading,
         Queue<string> ____finalizing, ConcurrentDictionary<string, Resource> ____cache,
-        AssetCache ____assetCache, ref int ____totalLoaded, string ____name)
+        AssetCache ____assetCache, ref int ____totalLoaded)
     {
-        if (Unbounded(____name)) return true;
         var count = ____loading.Count;
         if (count == 0) return false;
         var budget = new AssetPreloadFrameBudget(count, WorkBudgetMilliseconds);

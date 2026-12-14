@@ -22,13 +22,8 @@ internal static class AndroidAssetPreloadPatches
     internal const int MaximumSynchronousFallbacksPerPass = 1;
     private const int MaximumRequestCandidatesPerFrame = 64;
     private const double WorkBudgetMilliseconds = 4;
-    // Only this session is always bounded: the game queues it right as the main menu appears and
-    // doesn't wait for it, so its bursts would stutter the menu. Every other session (rooms,
-    // acts, characters) is awaited behind a black or loading screen, where nothing on screen
-    // can stutter, so it runs the game's own code at full speed once atlases are loaded up front
-    // (see Unbounded). Bounding those too made each room load several times slower (the black
-    // screen between fights).
-    internal const string BoundedSessionName = "Common";
+    // The bounds only apply until atlases are loaded up front (see Unbounded). Bounding sessions
+    // made each room load several times slower (the black screen between fights).
     // Check the actual member shape while retaining the game's visibility.
     private const BindingFlags TargetMemberFlags =
         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -89,35 +84,13 @@ internal static class AndroidAssetPreloadPatches
             }).ToArray();
     }
 
-    // Whether another session is waiting behind the current one. The game's loader (NAssetLoader)
-    // runs one session at a time, in order: a room, act or character load queued while Common is
-    // still loading waits for all of it, behind a black screen. Read from the loader's own queue
-    // (NAssetLoader._instance._sessions) by reflection, so no further patch on the game.
-    private static readonly FieldInfo LoaderInstance =
-        typeof(MegaCrit.Sts2.Core.Nodes.NAssetLoader).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic);
-    private static readonly FieldInfo LoaderSessions =
-        typeof(MegaCrit.Sts2.Core.Nodes.NAssetLoader).GetField("_sessions", BindingFlags.Instance | BindingFlags.NonPublic);
-
-    private static bool SessionWaiting()
-    {
-        try
-        {
-            return LoaderSessions?.GetValue(LoaderInstance?.GetValue(null)) is ConcurrentQueue<AssetLoadingSession> queue
-                && !queue.IsEmpty;
-        }
-        catch (Exception)
-        {
-            return false; // can't tell: Common stays bounded, as before
-        }
-    }
-
-    // Let the game's own method run (full speed) for this session? Only once every atlas is loaded
-    // up front (the native build's converted pages, NativeAtlases): otherwise atlases build on
-    // demand on the loader threads, and many at once hang the game (AtlasManager isn't
-    // thread-safe), which the cap prevents. Then: every awaited session, and Common too while
-    // another session waits behind it; Common stays bounded only while the player is on the menu.
-    private static bool Unbounded(string name) =>
-        Native.NativeAtlases.Ready && (name != BoundedSessionName || SessionWaiting());
+    // Let the game's own method run (full speed)? Only once every atlas is loaded up front (the
+    // native build's converted pages, NativeAtlases): otherwise atlases build on demand on the
+    // loader threads, and many at once hang the game (AtlasManager isn't thread-safe), which the
+    // cap prevents. Then every session runs at full speed, Common on the menu too: with 6 loader
+    // threads (android-loader-threads.patch) it's done in a few seconds, and a run started
+    // before then waits for it behind a black screen, which costs more than a short stutter.
+    private static bool Unbounded(string name) => Native.NativeAtlases.Ready;
 
     private static bool ProcessLoadingQueuePrefix(Queue<string> ____loading,
         Queue<string> ____toLoad, Queue<string> ____finalizing,

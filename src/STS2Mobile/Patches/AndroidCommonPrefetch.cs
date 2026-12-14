@@ -8,6 +8,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 
 namespace STS2Mobile.Patches;
 
@@ -22,9 +23,11 @@ namespace STS2Mobile.Patches;
 //    converted textures are mounted, before the save sync with Steam (~3 s of waiting on the
 //    network) and the game scene. Without the file (first start after a build), it starts after
 //    OneTimeInitialization.ExecuteEssential, as before.
-// 2. Then every character's run assets (PreloadManager.GetRunAssetPaths for all characters,
-//    built once the game's deferred setup has run), so continuing or starting a run with any
-//    character finds them loaded.
+// 2. Then every character's run assets (PreloadManager.GetRunAssetPaths per character, built
+//    once the game's deferred setup has run), the saved run's characters first (read from the
+//    main menu's Continue button), so continuing or starting a run finds them loaded.
+// Each part stops once the game's own session for it starts, and all of it only uses the load
+// slots the game's sessions leave free (AndroidLoadGate), so it never slows the game's loads.
 // Finished resources are held here, so they sit in Godot's resource cache; when the game's own
 // sessions ask for them (CacheMode.Reuse) they're already loaded. Common is held until the game's
 // Common session completes, the run assets until a "characters=" session does; from then on the
@@ -36,12 +39,6 @@ namespace STS2Mobile.Patches;
 internal static class AndroidCommonPrefetch
 {
     private const string ListFile = "common-assets.txt";
-    // No more loads at a time than Godot has loader threads (6 of 8 on a phone). Requested loads
-    // that haven't started yet are already registered as "in progress": any other load that
-    // needs one of them (a shared font, material or sub-scene) waits for it, and it only starts
-    // once a thread gets to it in the queue. With 64 queued, loads spent most of their time
-    // waiting on each other (measured: ~340 s of waiting across threads for one startup).
-    private static readonly int MaxInFlight = Math.Clamp(System.Environment.ProcessorCount - 2, 2, 6);
     private static readonly List<Resource> HeldCommon = new();
     private static readonly List<Resource> HeldRun = new();
     private static int _started;
@@ -52,7 +49,11 @@ internal static class AndroidCommonPrefetch
     // loads wait on each other; measured: the character set took 4.8 s instead of 1 s).
     private static volatile bool _commonStarted;
     private static volatile bool _runStarted;
-    private static volatile List<string> _runPaths; // set once the game's deferred setup ran
+    // Run assets per character id entry, set once the game's deferred setup ran.
+    private static volatile Dictionary<string, List<string>> _runPaths;
+    // The saved run's characters (main menu's Continue), read once the main menu shows its buttons;
+    // null until then.
+    private static volatile List<string> _savedCharacters;
 
     internal static void Apply(Harmony harmony)
     {
@@ -69,6 +70,33 @@ internal static class AndroidCommonPrefetch
         harmony.Patch(essential, postfix: new HarmonyMethod(PatchHelper.Method(typeof(AndroidCommonPrefetch), nameof(ExecuteEssentialPostfix))));
         harmony.Patch(deferred, postfix: new HarmonyMethod(PatchHelper.Method(typeof(AndroidCommonPrefetch), nameof(ExecuteDeferredPostfix))));
         harmony.Patch(process, postfix: new HarmonyMethod(PatchHelper.Method(typeof(AndroidCommonPrefetch), nameof(ProcessPostfix))));
+        var refresh = AccessTools.Method(typeof(NMainMenu), "RefreshButtons");
+        if (refresh != null)
+            harmony.Patch(refresh, postfix: new HarmonyMethod(PatchHelper.Method(typeof(AndroidCommonPrefetch), nameof(RefreshButtonsPostfix))));
+        else
+            PatchHelper.Log("[CommonPrefetch] NMainMenu.RefreshButtons changed; characters load ahead in the game's order");
+    }
+
+    // Main thread: the main menu read the run save for its Continue button. Its characters load
+    // ahead first, so tapping Continue finds them loaded.
+    private static void RefreshButtonsPostfix(NMainMenu __instance)
+    {
+        if (_savedCharacters != null)
+            return;
+        var ids = new List<string>();
+        try
+        {
+            var players = Traverse.Create(__instance).Field("_readRunSaveResult").Property("SaveData").Property("Players").GetValue() as System.Collections.IEnumerable;
+            if (players != null)
+                foreach (var player in players)
+                    if (Traverse.Create(player).Property("CharacterId").Property("Entry").GetValue() is string entry)
+                        ids.Add(entry);
+        }
+        catch (Exception ex)
+        {
+            PatchHelper.Log($"[CommonPrefetch] saved run's characters not read: {ex.Message}");
+        }
+        _savedCharacters = ids;
     }
 
     private static string ListPath => Path.Combine(new Native.NativeModeFiles(OS.GetDataDir()).Image, Native.NativeAtlases.FolderName, ListFile);
@@ -105,9 +133,11 @@ internal static class AndroidCommonPrefetch
     {
         try
         {
+            var ready = Volatile.Read(ref _started) != 0 || PrepareAtlases();
+            AndroidGameplayAssets.AddToCommon(); // power icons, orbs, ... (needs the converted atlases)
             var paths = CommonPaths();
             SaveList(paths); // also when the build saved one: the game's own setup is the reference
-            if (Volatile.Read(ref _started) == 0 && PrepareAtlases())
+            if (ready)
                 Start(paths, "after the game's setup");
         }
         catch (Exception ex)
@@ -116,16 +146,21 @@ internal static class AndroidCommonPrefetch
         }
     }
 
-    // Main thread, the game's deferred setup (main menu): every character's run assets.
+    // Main thread, the game's deferred setup (main menu): each character's run assets
+    // (PreloadManager.GetRunAssetPaths per character; the shared cards repeat in each list).
     private static void ExecuteDeferredPostfix()
     {
         if (_runPaths != null || Volatile.Read(ref _started) == 0)
             return;
         try
         {
-            var method = AccessTools.Method(typeof(PreloadManager), "GetRunAssetPaths");
-            if (method?.Invoke(null, new object[] { ModelDb.AllCharacters, false }) is IEnumerable<string> paths)
-                _runPaths = paths.Distinct(StringComparer.Ordinal).ToList();
+            var method = AccessTools.Method(typeof(PreloadManager), "GetRunAssetPaths")
+                ?? throw new InvalidOperationException("PreloadManager.GetRunAssetPaths changed");
+            var lists = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var character in ModelDb.AllCharacters)
+                if (method.Invoke(null, new object[] { new[] { character }, false }) is IEnumerable<string> paths)
+                    lists[character.Id.Entry] = paths.Distinct(StringComparer.Ordinal).ToList();
+            _runPaths = lists;
         }
         catch (Exception ex)
         {
@@ -199,17 +234,24 @@ internal static class AndroidCommonPrefetch
         try
         {
             Prefetch("Common", common, HeldCommon, () => _commonStarted);
-            // The run list comes from the main menu's deferred setup; usually there by now.
+            // The run lists come from the main menu's deferred setup, the saved run's characters
+            // from the menu's buttons; usually both there by now.
             var waited = System.Diagnostics.Stopwatch.StartNew();
-            while (_runPaths == null && !_runStarted && waited.Elapsed < TimeSpan.FromMinutes(2))
+            while ((_runPaths == null || _savedCharacters == null) && !_runStarted && waited.Elapsed < TimeSpan.FromMinutes(2))
                 Thread.Sleep(50);
-            if (_runPaths is { } run && !_runStarted)
-                Prefetch("run (all characters)", run, HeldRun, () => _runStarted);
-            // Assets the game loaded on the spot in earlier starts (not in any of its preload
-            // lists): loaded now and kept, so they don't stall the game mid-play.
-            var missed = AndroidMissedAssets.Saved();
-            if (missed.Count > 0)
-                Prefetch("missed before", missed, AndroidMissedAssets.Held, () => false);
+            if (_runPaths is not { } run || _runStarted)
+                return;
+            // The saved run's characters first (Continue), then the others; each path once.
+            var saved = _savedCharacters ?? new List<string>();
+            var order = run.Keys.OrderBy(id => saved.Contains(id) ? 0 : 1).ToList();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var id in order)
+            {
+                if (_runStarted)
+                    break;
+                var paths = run[id].Where(seen.Add).ToList();
+                Prefetch($"run ({id}{(saved.Contains(id) ? ", saved run" : "")})", paths, HeldRun, () => _runStarted);
+            }
         }
         catch (Exception ex)
         {
@@ -217,8 +259,9 @@ internal static class AndroidCommonPrefetch
         }
     }
 
-    // Up to MaxInFlight threaded loads at a time, each held once loaded, until done or stop().
-    private static void Prefetch(string name, List<string> paths, List<Resource> held, Func<bool> stop)
+    // Threaded loads in the slots the game's own sessions leave free (AndroidLoadGate), each held
+    // once loaded, until done or stop().
+    internal static void Prefetch(string name, List<string> paths, List<Resource> held, Func<bool> stop)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();
         var queue = new Queue<string>(paths);
@@ -226,7 +269,7 @@ internal static class AndroidCommonPrefetch
         int loaded = 0, failed = 0;
         while ((queue.Count > 0 || loading.Count > 0) && !stop())
         {
-            while (loading.Count < MaxInFlight && queue.TryDequeue(out var path))
+            while (loading.Count < AndroidLoadGate.PrefetchBudget && queue.TryDequeue(out var path))
             {
                 if (ResourceLoader.LoadThreadedRequest(path, "", false, ResourceLoader.CacheMode.Reuse) == Error.Ok)
                     loading.Add(path);
@@ -266,6 +309,7 @@ internal static class AndroidCommonPrefetch
             _runStarted = true;
         if (!__instance.IsCompleted)
             return;
+        AndroidLoadGate.SetGameInFlight(__instance, 0); // its slots are free for the prefetch again
         if (!_commonDone && ____name == "Common")
         {
             _commonDone = true;

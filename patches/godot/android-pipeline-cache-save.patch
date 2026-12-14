@@ -1,0 +1,70 @@
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index eb7d27e..eb4ab03 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -6286,6 +6286,15 @@ void RenderingDevice::swap_buffers(bool p_present) {
+ 	frame = (frame + 1) % frames.size();
+ 
+ 	_begin_frame(true);
++
++#ifdef ANDROID_ENABLED
++	// Spirelink: also check for unsaved pipelines every few seconds (not only when one is created),
++	// so the last ones made before the app is killed still reach the disk. The save runs on a
++	// worker thread.
++	if (pipeline_cache_enabled && is_main_instance) {
++		_update_pipeline_cache(); // throttled inside on Android
++	}
++#endif
+ }
+ 
+ void RenderingDevice::submit() {
+@@ -6912,6 +6921,18 @@ Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
+ void RenderingDevice::_update_pipeline_cache(bool p_closing) {
+ 	_THREAD_SAFE_METHOD_
+ 
++#ifdef ANDROID_ENABLED
++	// Spirelink: on Android this saves any growth (see below), so check at most every 3 seconds;
++	// a burst of new pipelines (a new screen) is then written once, not once per pipeline.
++	if (!p_closing) {
++		const uint64_t now = OS::get_singleton()->get_ticks_msec();
++		if (pipeline_cache_last_check != 0 && now - pipeline_cache_last_check < 3000) {
++			return;
++		}
++		pipeline_cache_last_check = now;
++	}
++#endif
++
+ 	{
+ 		bool still_saving = pipeline_cache_save_task != WorkerThreadPool::INVALID_TASK_ID && !WorkerThreadPool::get_singleton()->is_task_completed(pipeline_cache_save_task);
+ 		if (still_saving) {
+@@ -6935,8 +6956,16 @@ void RenderingDevice::_update_pipeline_cache(bool p_closing) {
+ 		if (p_closing) {
+ 			must_save = difference > 0;
+ 		} else {
++#ifdef ANDROID_ENABLED
++			// Spirelink: Android apps are usually killed rather than closed, so the save on exit
++			// rarely runs, and waiting for 3 MB of new pipelines meant most of them were never
++			// saved: every start compiled them again (a hitch the first time each effect is drawn).
++			// Save any growth instead; the caller throttles this to every few seconds.
++			must_save = difference > 0;
++#else
+ 			float save_interval = GLOBAL_GET("rendering/rendering_device/pipeline_cache/save_chunk_size_mb");
+ 			must_save = difference > 0 && difference / (1024.0f * 1024.0f) >= save_interval;
++#endif
+ 		}
+ 
+ 		if (must_save) {
+diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
+index b6e589e..3460917 100644
+--- a/servers/rendering/rendering_device.h
++++ b/servers/rendering/rendering_device.h
+@@ -1158,6 +1158,9 @@ private:
+ 
+ 	bool pipeline_cache_enabled = false;
+ 	size_t pipeline_cache_size = 0;
++#ifdef ANDROID_ENABLED
++	uint64_t pipeline_cache_last_check = 0; // Spirelink: throttles the Android pipeline cache saves
++#endif
+ 	String pipeline_cache_file_path;
+ 	WorkerThreadPool::TaskID pipeline_cache_save_task = WorkerThreadPool::INVALID_TASK_ID;
+ 

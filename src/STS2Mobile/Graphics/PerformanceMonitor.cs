@@ -209,6 +209,48 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
     private int _slowFramesSinceJitLog;
     private bool _jitInfoUnsupported;
 
+    // What happened during each frame slower than 50 ms (Android only): methods the JIT compiled,
+    // garbage collections, GPU pipelines built, and assets the game loaded on the spot. Says which
+    // of them causes a stutter instead of guessing. At most 30 lines per 10 s.
+    private long _frameJitCount;
+    private double _frameJitMs;
+    private int _frameGc0, _frameGc2;
+    private ulong _framePipelines;
+    private int _frameSpotLoads;
+    private double _frameSpotMs;
+    private int _slowFrameLines;
+
+    private void ExplainSlowFrame(double delta)
+    {
+        if (!OperatingSystem.IsAndroid())
+            return;
+        var jit = System.Runtime.JitInfo.GetCompiledMethodCount();
+        var jitMs = System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds;
+        var gc0 = GC.CollectionCount(0);
+        var gc2 = GC.CollectionCount(2);
+        var pipelines = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.PipelineCompilationsCanvas)
+            + RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.PipelineCompilationsMesh)
+            + RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.PipelineCompilationsSurface)
+            + RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.PipelineCompilationsDraw)
+            + RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.PipelineCompilationsSpecialization);
+        var (spotLoads, spotMs) = Patches.AndroidMissedAssets.SpotLoads;
+        if (delta > 0.05 && _frameJitCount > 0 && _slowFrameLines < 30)
+        {
+            _slowFrameLines++;
+            PatchHelper.Log(string.Format(CultureInfo.InvariantCulture,
+                "[SlowFrame] {0:0} ms: JIT +{1} methods {2:0} ms, GC gen0 +{3} gen2 +{4}, pipelines +{5}, on-the-spot loads +{6} {7:0} ms",
+                delta * 1000, jit - _frameJitCount, jitMs - _frameJitMs, gc0 - _frameGc0, gc2 - _frameGc2,
+                pipelines - _framePipelines, spotLoads - _frameSpotLoads, spotMs - _frameSpotMs));
+        }
+        _frameJitCount = jit;
+        _frameJitMs = jitMs;
+        _frameGc0 = gc0;
+        _frameGc2 = gc2;
+        _framePipelines = pipelines;
+        _frameSpotLoads = spotLoads;
+        _frameSpotMs = spotMs;
+    }
+
     private void LogJitIfChanged(ulong now, double delta)
     {
         if (_jitInfoUnsupported)
@@ -217,9 +259,11 @@ internal sealed partial class PerformanceMonitor : CanvasLayer
         {
             if (delta > 0.05)
                 _slowFramesSinceJitLog++;
+            ExplainSlowFrame(delta);
             if (now - _lastJitLogUsec < 10_000_000)
                 return;
             _lastJitLogUsec = now;
+            _slowFrameLines = 0;
             var count = System.Runtime.JitInfo.GetCompiledMethodCount();
             if (count == _lastJitCount)
                 return;

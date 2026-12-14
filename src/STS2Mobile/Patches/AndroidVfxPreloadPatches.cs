@@ -13,14 +13,12 @@ namespace STS2Mobile.Patches;
 // least two frames (request, then status) and waits for its load before the next starts.
 // Common lists 96 of them and the first run's character session 103 (it repeats Common's),
 // which is most of the ~9 s black screen when a run starts soon after the menu appears.
-// Here up to MaxInFlight load at once, with the game's own result handling (cache, counter,
+// Here up to one per loader thread load at once (AndroidLoadGate), with the game's own result handling (cache, counter,
 // pending-dispose cancel). Only with converted atlases loaded up front (NativeAtlases.Ready):
 // the same condition under which the other loads run uncapped, so no loader thread ever builds
 // an atlas on demand.
 internal static class AndroidVfxPreloadPatches
 {
-    // One not-yet-loaded VFX scene per loader thread (see AndroidAssetPreloadPatches.RequestUpToLoaderThreads).
-    private static int MaxInFlight => AndroidAssetPreloadPatches.LoaderThreads;
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     // VFX loads in flight per session (the session object itself has room for only one).
@@ -45,7 +43,7 @@ internal static class AndroidVfxPreloadPatches
             throw new InvalidOperationException("VFX preload: AssetCache.CancelPendingDispose changed.");
         harmony.Patch(target, prefix: new HarmonyMethod(
             PatchHelper.Method(typeof(AndroidVfxPreloadPatches), nameof(ProcessVfxQueuePrefix))));
-        PatchHelper.Log($"[AssetPreload] VFX scenes load up to {MaxInFlight} at once (with converted atlases)");
+        PatchHelper.Log($"[AssetPreload] VFX scenes load up to {AndroidLoadGate.LoaderThreads} at once (with converted atlases)");
     }
 
     private static bool ProcessVfxQueuePrefix(AssetLoadingSession __instance, Queue<string> ____vfxScenes,
@@ -87,15 +85,14 @@ internal static class AndroidVfxPreloadPatches
 
         // Start more, up to the limit; ones already in Godot's cache (loaded ahead) come back at
         // once and don't count.
-        var running = 0;
-        foreach (var path in loading)
-            if (!ResourceLoader.HasCached(path))
-                running++;
+        var running = AndroidLoadGate.Running(loading);
+        var budget = AndroidLoadGate.GameBudget(__instance, running);
+        var started = 0;
         while (____vfxScenes.Count > 0)
         {
             var next = ____vfxScenes.Peek();
             var cached = ResourceLoader.HasCached(next);
-            if (!cached && running >= MaxInFlight)
+            if (!cached && started >= budget)
                 break;
             ____vfxScenes.Dequeue();
             if (____cache.ContainsKey(next))
@@ -104,11 +101,12 @@ internal static class AndroidVfxPreloadPatches
             {
                 loading.Add(next);
                 if (!cached)
-                    running++;
+                    started++;
             }
             else
                 PatchHelper.Log($"[AssetPreload] Error requesting VFX load for path: {next}");
         }
+        AndroidLoadGate.SetGameInFlight(__instance, running + started);
 
         // The session finishes once the queue is empty and this is false.
         ____vfxLoading = loading.Count > 0;

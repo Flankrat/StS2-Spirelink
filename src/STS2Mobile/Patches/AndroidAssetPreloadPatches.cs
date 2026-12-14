@@ -92,19 +92,18 @@ internal static class AndroidAssetPreloadPatches
     // before then waits for it behind a black screen, which costs more than a short stutter.
     private static bool Unbounded(string name) => Native.NativeAtlases.Ready;
 
-    // Godot's loader threads for background loads (6 of 8 on a phone, android-loader-threads.patch).
-    internal static readonly int LoaderThreads = Math.Clamp(System.Environment.ProcessorCount - 2, 2, 6);
-
     // The game's ProcessLoadingQueue requests up to 128 loads at once. Godot marks every request
     // "in progress" before a thread starts it, and any load that needs one of them (a shared font,
     // material or sub-scene) waits until a thread gets to it in the queue: measured on the phone,
     // loads spent most of their time waiting on each other. So at most one not-yet-loaded request
-    // per loader thread; paths already in Godot's resource cache (loaded ahead by
-    // AndroidCommonPrefetch) come back at once and don't count.
-    private static void RequestUpToLoaderThreads(Queue<string> toLoad, Queue<string> loading,
+    // per loader thread, shared with the prefetch (AndroidLoadGate); paths already in Godot's
+    // resource cache (loaded ahead by AndroidCommonPrefetch) come back at once and don't count.
+    private static void RequestUpToLoaderThreads(object session, Queue<string> toLoad, Queue<string> loading,
         ConcurrentDictionary<string, Resource> cache)
     {
-        var running = loading.Count(path => !ResourceLoader.HasCached(path));
+        var running = AndroidLoadGate.Running(loading);
+        var budget = AndroidLoadGate.GameBudget(session, running);
+        var started = 0;
         while (toLoad.Count > 0)
         {
             var path = toLoad.Peek();
@@ -114,7 +113,7 @@ internal static class AndroidAssetPreloadPatches
                 continue;
             }
             var cached = ResourceLoader.HasCached(path);
-            if (!cached && running >= LoaderThreads)
+            if (!cached && started >= budget)
                 break;
             toLoad.Dequeue();
             var result = ResourceLoader.LoadThreadedRequest(path, "", false, ResourceLoader.CacheMode.Reuse);
@@ -125,17 +124,18 @@ internal static class AndroidAssetPreloadPatches
             }
             loading.Enqueue(path);
             if (!cached)
-                running++;
+                started++;
         }
+        AndroidLoadGate.SetGameInFlight(session, running + started);
     }
 
-    private static bool ProcessLoadingQueuePrefix(Queue<string> ____loading,
+    private static bool ProcessLoadingQueuePrefix(AssetLoadingSession __instance, Queue<string> ____loading,
         Queue<string> ____toLoad, Queue<string> ____finalizing,
         ConcurrentDictionary<string, Resource> ____cache, string ____name)
     {
         if (Unbounded(____name))
         {
-            RequestUpToLoaderThreads(____toLoad, ____loading, ____cache);
+            RequestUpToLoaderThreads(__instance, ____toLoad, ____loading, ____cache);
             return false;
         }
         // Cache hits are cheap; let a cached session advance without imposing

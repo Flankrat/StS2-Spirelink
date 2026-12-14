@@ -10,25 +10,24 @@ using MegaCrit.Sts2.Core.Assets;
 
 namespace STS2Mobile.Patches;
 
-// Remembers the assets the game had to load on the spot, so the next start loads them ahead.
+// Remembers the small gameplay assets the game had to load on the spot, so later starts add them
+// to its always-loaded set (AndroidGameplayAssets).
 //
-// The game preloads what its lists name (Common, the character set, the act, the room), but some
-// assets aren't on any list: orb scenes, power icons, some card effects. When one is needed it
-// loads right then, on the main thread (AssetCache.LoadAsset logs "Asset not cached"): a hitch
-// mid-play, e.g. the first time a card is played. On a desktop CPU that is barely noticeable; on
-// a phone it's a visible stall. Each such path is added to a list next to the converted atlases
-// (so a game update drops it with them), and AndroidCommonPrefetch loads the list during startup
-// and keeps those assets loaded. The list fills up as more of the game is played.
+// Some assets are on none of the game's preload lists. When one is needed, AssetCache.LoadAsset
+// loads it right then on the main thread ("Asset not cached") and the game unloads it again at
+// the next room (UnloadMissedCacheAssets): a stall every room, e.g. when a card is played. Known
+// kinds (power icons, orbs, energy icons) are added up front by AndroidGameplayAssets; this list
+// catches the rest. Only images and VFX/orb scenes are recorded: screens and other big scenes the
+// game loads on purpose when opened (main menu, dev console) are left to it. The list sits next to
+// the converted atlases, so a game update drops it with them.
 internal static class AndroidMissedAssets
 {
     private const string ListFile = "missed-assets.txt";
-    private const int MaxEntries = 600; // a few MB of small assets at most
+    private const int MaxEntries = 400;
 
-    // Loaded ahead and kept for the whole session: the game's cache doesn't keep these itself.
-    internal static readonly List<Resource> Held = new();
     private static readonly ConcurrentDictionary<string, bool> Known = new(StringComparer.Ordinal);
     private static readonly object WriteLock = new();
-    private static bool _loaded;
+    private static volatile bool _loaded;
 
     internal static void Apply(Harmony harmony)
     {
@@ -36,19 +35,34 @@ internal static class AndroidMissedAssets
             return;
         var target = AccessTools.Method(typeof(AssetCache), "LoadAsset", new[] { typeof(string) })
             ?? throw new InvalidOperationException("Missed assets: AssetCache.LoadAsset changed.");
-        harmony.Patch(target, postfix: new HarmonyMethod(PatchHelper.Method(typeof(AndroidMissedAssets), nameof(LoadAssetPostfix))));
+        harmony.Patch(target,
+            prefix: new HarmonyMethod(PatchHelper.Method(typeof(AndroidMissedAssets), nameof(LoadAssetPrefix))),
+            postfix: new HarmonyMethod(PatchHelper.Method(typeof(AndroidMissedAssets), nameof(LoadAssetPostfix))));
     }
+
+    // Count and main-thread time of on-the-spot loads so far (PerformanceMonitor's slow-frame log).
+    private static int _spotLoads;
+    private static double _spotMs;
+    internal static (int count, double ms) SpotLoads => (_spotLoads, _spotMs);
+
+    private static void LoadAssetPrefix(out long __state) => __state = System.Diagnostics.Stopwatch.GetTimestamp();
 
     private static string ListPath => Path.Combine(new Native.NativeModeFiles(OS.GetDataDir()).Image, Native.NativeAtlases.FolderName, ListFile);
 
-    // The saved list (asset paths only), also remembered as known so they aren't added twice.
+    // Worth keeping loaded: images, and VFX or orb scenes (small, used mid-play).
+    internal static bool Worth(string path) =>
+        path.StartsWith("res://images/", StringComparison.Ordinal)
+        || (path.EndsWith(".tscn", StringComparison.Ordinal)
+            && (path.Contains("/vfx/", StringComparison.Ordinal) || path.Contains("/orbs/", StringComparison.Ordinal)));
+
+    // The saved list, filtered (an older build saved every path).
     internal static List<string> Saved()
     {
         try
         {
             var list = ListPath;
             var paths = File.Exists(list)
-                ? File.ReadAllLines(list).Where(line => line.StartsWith("res://", StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).ToList()
+                ? File.ReadAllLines(list).Where(Worth).Distinct(StringComparer.Ordinal).ToList()
                 : new List<string>();
             foreach (var path in paths)
                 Known.TryAdd(path, true);
@@ -62,14 +76,17 @@ internal static class AndroidMissedAssets
     }
 
     // Main thread: the game just loaded an asset on the spot. Saved off the main thread.
-    private static void LoadAssetPostfix(string path, Resource __result)
+    private static void LoadAssetPostfix(string path, Resource __result, long __state)
     {
-        if (__result == null || string.IsNullOrEmpty(path) || !Native.NativeAtlases.Ready)
+        _spotLoads++;
+        _spotMs += System.Diagnostics.Stopwatch.GetElapsedTime(__state).TotalMilliseconds;
+        if (__result == null || string.IsNullOrEmpty(path) || !Native.NativeAtlases.Ready || !Worth(path))
             return;
         if (!_loaded)
             Saved();
         if (Known.Count >= MaxEntries || !Known.TryAdd(path, true))
             return;
+        PatchHelper.Log($"[MissedAssets] {path} was loaded on the spot; loaded ahead from the next start");
         Task.Run(() =>
         {
             try

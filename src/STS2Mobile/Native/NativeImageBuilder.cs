@@ -35,7 +35,9 @@ internal static class NativeImageBuilder
             return;
         try
         {
-            Volatile.Write(ref _totalSteps, Math.Max(1, new NativeModeFiles(dataDir).CaptureAssemblyNames.Count) * 3);
+            // 3 per assembly (compile, assemble, link), then converting the atlases, then
+            // installing: the bar is full only when everything is done.
+            Volatile.Write(ref _totalSteps, Math.Max(1, new NativeModeFiles(dataDir).CaptureAssemblyNames.Count) * 3 + ExtraSteps);
         }
         catch (Exception)
         {
@@ -95,7 +97,10 @@ internal static class NativeImageBuilder
     }
 
     // Compile, assemble and link for each captured assembly: the notification's progress steps.
-    private static int _totalSteps = 6;
+    private const int ExtraSteps = 2; // atlases converted, image installed
+    private static int _totalSteps = 6 + ExtraSteps;
+    // Steps finished per assembly, so a skipped one adds only its remaining steps.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> AssemblySteps = new(StringComparer.Ordinal);
     private static int TotalSteps => Volatile.Read(ref _totalSteps);
     private static int _stepsDone;
 
@@ -114,10 +119,15 @@ internal static class NativeImageBuilder
         }
     }
 
-    // One step of one assembly finished (or is starting): moves the notification's bar.
-    private static void Progress(string text, bool stepFinished)
+    // One step finished (or is starting): moves the notification's and the waiting screen's bar.
+    // assembly: whose step it is, counted so a skipped assembly adds only what it had left.
+    private static void Progress(string text, bool stepFinished, string assembly = null)
     {
+        if (stepFinished && assembly != null)
+            AssemblySteps.AddOrUpdate(assembly, 1, (_, steps) => steps + 1);
+        // Never past the last step while work is left (it reaches it when installing is done).
         var done = stepFinished ? Interlocked.Increment(ref _stepsDone) : Volatile.Read(ref _stepsDone);
+        done = Math.Min(done, TotalSteps);
         Notify(() => AndroidGodotAppBridge.NativeBuildProgress(text, done, TotalSteps));
         ProgressChanged?.Invoke(text, done, TotalSteps);
     }
@@ -125,6 +135,7 @@ internal static class NativeImageBuilder
     internal static void Build(string dataDir, Action<string> log)
     {
         Interlocked.Exchange(ref _stepsDone, 0);
+        AssemblySteps.Clear();
         var files = new NativeModeFiles(dataDir);
         // Read now, not at the end: this is the branch whose game is being compiled.
         var branch = NativeModeFiles.ReadBranch(dataDir);
@@ -179,8 +190,9 @@ internal static class NativeImageBuilder
                     log($"[Native] {name} could not be compiled and stays on JIT: {ex.Message}");
                     files.AddPlainExcluded(name);
                     File.Delete(Path.Combine(staging, name + ".dll.so"));
-                    for (var left = 0; left < 3; left++)
-                        Progress($"{name} skipped", stepFinished: true);
+                    // Only the steps it hadn't finished, so the bar doesn't jump ahead.
+                    for (var left = AssemblySteps.GetValueOrDefault(name); left < 3; left++)
+                        Progress($"{name} skipped", stepFinished: true, name);
                 }
             });
         }
@@ -209,6 +221,7 @@ internal static class NativeImageBuilder
                 // without pages.txt the folder is never used anyway
             }
         }
+        Progress("Installing", stepFinished: true);
 
         // Install: each assembly and manifest goes with its code, then the folder is swapped in.
         foreach (var name in built)
@@ -223,6 +236,7 @@ internal static class NativeImageBuilder
         File.WriteAllText(Path.Combine(staging, NativeModeFiles.BranchStampFile), branch);
         files.RemoveImage();
         Directory.Move(staging, files.Image);
+        Progress("Done", stepFinished: true);
         Directory.Delete(work, recursive: true);
         log($"[Native] native image ready after {started.Elapsed.TotalSeconds:0} s; it is used from the next game start.");
     }
@@ -246,7 +260,7 @@ internal static class NativeImageBuilder
         // 2. Assemble (.s -> .o).
         var objectFile = Path.Combine(work, name + ".o");
         log($"[Native] assembling {step}...");
-        Progress($"Assembling {name}", stepFinished: true);
+        Progress($"Assembling {name}", stepFinished: true, name);
         Run(files, Path.Combine(libraries, "libspirelink-llvm-mc.so"),
             new[] { "-triple=aarch64-linux-android", "-filetype=obj", "-o", objectFile, source },
             libraries);
@@ -261,14 +275,14 @@ internal static class NativeImageBuilder
         //    (sts2 and GodotSharp are big enough that it never happened to them).
         var code = Path.Combine(staging, name + ".dll.so");
         log($"[Native] linking {step}...");
-        Progress($"Linking {name}", stepFinished: true);
+        Progress($"Linking {name}", stepFinished: true, name);
         Run(files, Path.Combine(libraries, "libspirelink-lld.so"),
             new[] { "-flavor", "gnu", "-shared", "--strip-debug", "--no-relax", "-o", code, objectFile },
             libraries);
         File.Delete(objectFile);
         RequireOutput(code);
         log($"[Native] {name} done.");
-        Progress($"{name} done", stepFinished: true);
+        Progress($"{name} done", stepFinished: true, name);
     }
 
     private static readonly object BuildLogGate = new();

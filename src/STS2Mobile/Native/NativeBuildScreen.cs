@@ -11,7 +11,7 @@ namespace STS2Mobile.Native;
 // game restarts straight into native mode. The build itself keeps its foreground service and
 // notification (NativeImageBuilder), so it carries on if the player switches apps; the restart
 // only happens once they're back, since the screen's loop only runs while the game is shown.
-// "Play now" hides the screen and lets the build finish in the background, as before.
+// There's no way to skip the wait: the only button, "Continue", appears if the build fails.
 internal static class NativeBuildScreen
 {
     private const int Layer = 127; // above the game's UI and Spirelink's other boxes (125, 126)
@@ -49,9 +49,7 @@ internal static class NativeBuildScreen
         var ui = Build();
         try
         {
-            var playNow = false;
-            ui.PlayNow.Pressed += () => playNow = true;
-            while (!playNow)
+            while (true)
             {
                 var state = Volatile.Read(ref _finished);
                 // The build ended before the events were hooked up: its files tell the result.
@@ -80,9 +78,6 @@ internal static class NativeBuildScreen
                 ui.Status.Text = Volatile.Read(ref _progressText);
                 await Wait(PollSeconds);
             }
-
-            if (playNow)
-                NativeLog.Write("[Native] player chose to play during the build (JIT this start).");
         }
         catch (Exception ex)
         {
@@ -100,9 +95,9 @@ internal static class NativeBuildScreen
         ui.Title.Text = "Couldn't optimize the game";
         ui.Status.Text = "The game still runs normally, just without native mode. "
             + "Spirelink tries again after the next update. " + Volatile.Read(ref _failure);
-        ui.PlayNow.Text = "Continue";
+        ui.Continue.Visible = true;
         var pressed = false;
-        ui.PlayNow.Pressed += () => pressed = true;
+        ui.Continue.Pressed += () => pressed = true;
         while (!pressed)
             await Wait(PollSeconds);
     }
@@ -113,7 +108,7 @@ internal static class NativeBuildScreen
         internal Label Title;
         internal Label Status;
         internal ProgressBar Bar;
-        internal Button PlayNow;
+        internal Button Continue;
     }
 
     // Plain Godot controls on their own top layer, sized for the screen (as SteamGuardCodeBox).
@@ -174,10 +169,10 @@ internal static class NativeBuildScreen
         ui.Status.AddThemeFontSizeOverride("font_size", (int)(16 * scale));
         rows.AddChild(ui.Status);
 
-        // The way out: play now on JIT (with stutters); the build finishes in the background.
-        ui.PlayNow = new Button { Text = "Play now (with stutters)", CustomMinimumSize = new Vector2(0, 56 * scale) };
-        ui.PlayNow.AddThemeFontSizeOverride("font_size", (int)(18 * scale));
-        rows.AddChild(ui.PlayNow);
+        // Only shown if the build fails (ShowFailureAsync): there's no skipping the wait.
+        ui.Continue = new Button { Text = "Continue", Visible = false, CustomMinimumSize = new Vector2(0, 56 * scale) };
+        ui.Continue.AddThemeFontSizeOverride("font_size", (int)(18 * scale));
+        rows.AddChild(ui.Continue);
 
         tree.Root.AddChild(ui.Layer);
         return ui;

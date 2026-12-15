@@ -23,6 +23,7 @@ internal static class MultiplayerReport
     private static string _status = "";
     private static bool _failed;
     private static ulong _host;
+    private static bool _hosting; // true while the phone is the host (SteamNetHost)
 
     // Raised on any thread; listeners must hop to the game thread themselves.
     internal static event Action Changed;
@@ -38,9 +39,28 @@ internal static class MultiplayerReport
         {
             Trace.Clear();
             _host = host;
+            _hosting = false;
             _failed = false;
         }
         Step("start", "Getting ready to join...");
+    }
+
+    // Same report, for hosting from the phone.
+    internal static void BeginHosting()
+    {
+        lock (Gate)
+        {
+            Trace.Clear();
+            _host = 0;
+            _hosting = true;
+            _failed = false;
+        }
+        Step("start", "Getting ready to host...");
+    }
+
+    internal static bool Hosting
+    {
+        get { lock (Gate) return _hosting; }
     }
 
     internal static void Step(string step, string status)
@@ -73,7 +93,7 @@ internal static class MultiplayerReport
             _status = PlayerMessage(root);
             Add("FAILED at " + _step + ": " + root.GetType().Name + ": " + root.Message);
         }
-        PatchHelper.Log("[SteamMP] Join failed at " + _step + ": " + root);
+        PatchHelper.Log("[SteamMP] " + (_hosting ? "Hosting" : "Join") + " failed at " + _step + ": " + root);
         Changed?.Invoke();
     }
 
@@ -114,7 +134,7 @@ internal static class MultiplayerReport
         get
         {
             lock (Gate)
-                return $"Steam join report\nHost: {_host}\nStep: {_step}\n" + string.Join("\n", Trace);
+                return $"Steam {(_hosting ? "host" : "join")} report\nHost: {_host}\nStep: {_step}\n" + string.Join("\n", Trace);
         }
     }
 

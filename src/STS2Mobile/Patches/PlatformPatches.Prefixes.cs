@@ -51,10 +51,12 @@ internal static partial class PlatformPatches
     // id the host knows this player by.
     private static bool GetPlayerNamePrefix(PlatformType platformType, ulong playerId, ref string __result)
     {
-        var session = STS2Mobile.Steam.Multiplayer.SteamMultiplayerSession.Current;
-        if (session != null && (platformType == PlatformType.Steam || (playerId >> 52) == 0x011))
+        // Joined or hosting: whichever Steam session is live (only one can be).
+        var join = STS2Mobile.Steam.Multiplayer.SteamMultiplayerSession.Current;
+        var host = STS2Mobile.Steam.Multiplayer.SteamHostSession.Current;
+        if ((join != null || host != null) && (platformType == PlatformType.Steam || (playerId >> 52) == 0x011))
         {
-            var name = session.PlayerName(playerId);
+            var name = join != null ? join.PlayerName(playerId) : host.PlayerName(playerId);
             __result = string.IsNullOrWhiteSpace(name) ? playerId.ToString() : name;
             return false;
         }
@@ -64,8 +66,17 @@ internal static partial class PlatformPatches
 
     private static bool GetLocalPlayerIdPrefix(PlatformType platformType, ref ulong __result)
     {
-        var session = STS2Mobile.Steam.Multiplayer.SteamMultiplayerSession.Current;
-        __result = session != null ? session.Self : LocalPlayerIdFallback;
+        var join = STS2Mobile.Steam.Multiplayer.SteamMultiplayerSession.Current;
+        var host = STS2Mobile.Steam.Multiplayer.SteamHostSession.Current;
+        __result = join != null ? join.Self : host != null ? host.Self : LocalPlayerIdFallback;
+        return false;
+    }
+
+    // No platform overlay on Android; the Invite button shows only while hosting over Steam,
+    // where it opens Spirelink's own friend list (SteamHostingPatches).
+    private static bool SupportsInviteDialogPrefix(PlatformType platformType, ref bool __result)
+    {
+        __result = SteamHostingPatches.InviteAvailable(platformType);
         return false;
     }
 

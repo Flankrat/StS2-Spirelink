@@ -68,7 +68,7 @@ internal static partial class PlatformPatches
             nameof(GetSupportedWindowModePrefix)
         );
         PatchPlatformUtilMethod(harmony, IsPlatformOverlayOpen, nameof(ReturnFalsePrefix));
-        PatchPlatformUtilMethod(harmony, SupportsInviteDialog, nameof(ReturnFalsePrefix));
+        PatchPlatformUtilMethod(harmony, SupportsInviteDialog, nameof(SupportsInviteDialogPrefix));
         PatchPlatformUtilMethod(harmony, OpenUrl, nameof(SkipPrefix));
         PatchPlatformUtilMethod(harmony, OpenVirtualKeyboard, nameof(SkipPrefix));
         PatchPlatformUtilMethod(harmony, CloseVirtualKeyboard, nameof(SkipPrefix));

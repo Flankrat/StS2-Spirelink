@@ -241,6 +241,83 @@ internal sealed class NativeGns : IDisposable
         }
     }
 
+    // ---- Hosting (the phone accepts friends' connections) ----
+    // The wrapper keeps one connection per remote player. A friend's connection is only
+    // accepted after HostAllow names them (they joined the lobby), and never past maxPeers.
+
+    // Opens the P2P listen socket for 1-3 remote players. Needs the installed certificate.
+    internal void Listen(int maxPeers)
+    {
+        var error = new byte[1024];
+        lock (Gate)
+        {
+            RequireOpen();
+            Require(sts_gns_host_listen(maxPeers, error, error.Length), error);
+        }
+    }
+
+    // Lets a lobby member's connection request through (or stops letting it through).
+    internal void HostAllow(ulong peer, bool allow)
+    {
+        lock (Gate)
+            if (_owns)
+                sts_gns_host_allow(peer, allow ? 1 : 0);
+    }
+
+    // While closed, new connection requests are refused; connected players stay.
+    internal void HostSetClosed(bool closed)
+    {
+        lock (Gate)
+            if (_owns)
+                sts_gns_host_set_closed(closed ? 1 : 0);
+    }
+
+    // A signal from a friend. The wrapper checks that it really comes from that friend.
+    internal bool HostInputSignal(ulong sender, byte[] bytes)
+    {
+        lock (Gate)
+            return _owns && sts_gns_host_input(sender, bytes, bytes.Length) != 0;
+    }
+
+    internal (ulong Peer, int State, int Reason, string Detail)? HostPollEvent()
+    {
+        lock (Gate)
+        {
+            if (!_owns)
+                return null;
+            var available = sts_gns_host_poll_event(out var peer, out var state, out var reason, _eventBuffer, _eventBuffer.Length);
+            return available == 0 ? null : (peer, state, reason, Text(_eventBuffer));
+        }
+    }
+
+    // Next message from any player, taken from each connection in turn.
+    internal (ulong Peer, byte[] Bytes, int Flags, int Channel)? HostReceive()
+    {
+        lock (Gate)
+        {
+            if (!_owns)
+                throw new IOException("The host is closed.");
+            var size = sts_gns_host_receive(out var peer, _receiveBuffer, _receiveBuffer.Length, out var flags, out var channel);
+            if (size < 0)
+                throw new InvalidDataException("A game message was larger than allowed.");
+            return size == 0 ? null : (peer, _receiveBuffer[..size], flags, channel);
+        }
+    }
+
+    // False when that player is no longer connected (the game then drops them itself).
+    internal bool HostSend(ulong peer, byte[] bytes, int flags)
+    {
+        lock (Gate)
+            return _owns && sts_gns_host_send(peer, bytes, bytes.Length, flags) == 1;
+    }
+
+    internal void HostClosePeer(ulong peer, int reason, string detail, bool linger)
+    {
+        lock (Gate)
+            if (_owns)
+                sts_gns_host_close_peer(peer, reason, detail ?? "", linger ? 1 : 0);
+    }
+
     // Starts closing but keeps the context, so close/ack signals can still be forwarded.
     internal bool BeginClose()
     {
@@ -288,6 +365,14 @@ internal sealed class NativeGns : IDisposable
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_poll_event(out int state, out int reason, [Out] byte[] detail, int capacity);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_receive([Out] byte[] bytes, int capacity, out int flags, out int channel);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_send(byte[] bytes, int size, int flags);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_host_listen(int maxPeers, [Out] byte[] error, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_host_allow(ulong peer, int allow);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_host_set_closed(int closed);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_host_input(ulong sender, byte[] bytes, int length);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_host_poll_event(out ulong peer, out int state, out int reason, [Out] byte[] detail, int capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_host_send(ulong peer, byte[] bytes, int length, int flags);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_host_receive(out ulong peer, [Out] byte[] bytes, int capacity, out int flags, out int channel);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_host_close_peer(ulong peer, int reason, [MarshalAs(UnmanagedType.LPUTF8Str)] string detail, int linger);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int sts_gns_begin_close();
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void sts_gns_close();
 }

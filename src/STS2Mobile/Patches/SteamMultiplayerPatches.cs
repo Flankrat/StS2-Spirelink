@@ -53,8 +53,9 @@ internal static class SteamMultiplayerPatches
         {
             if (!MultiplayerReport.TryTakeFailure(out var body))
                 return true;
-            PatchHelper.Log("[SteamMP] Join failed (" + info.GetReason() + "); showing: " + body);
-            __result = NErrorPopup.Create("Couldn't join over Steam", body, false);
+            var hosting = MultiplayerReport.Hosting;
+            PatchHelper.Log("[SteamMP] " + (hosting ? "Hosting" : "Join") + " failed (" + info.GetReason() + "); showing: " + body);
+            __result = NErrorPopup.Create(hosting ? "Couldn't host over Steam" : "Couldn't join over Steam", body, false);
             return false;
         }
         catch (Exception e)

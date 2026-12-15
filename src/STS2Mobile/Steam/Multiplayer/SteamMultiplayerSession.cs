@@ -25,9 +25,7 @@ namespace STS2Mobile.Steam.Multiplayer;
 // direct when possible, or goes through a TURN relay when relay.cfg names one (RelaySettings).
 internal sealed class SteamMultiplayerSession : IDisposable
 {
-    private static readonly string NetworkConfigUrl = "https://api.steampowered.com/ISteamApps/GetSDRConfig/v1/?appid=" + SteamFriendLobbies.AppId;
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(35);
-    private static readonly TimeSpan CertificateJobTimeout = TimeSpan.FromSeconds(30);
     private static Task _lastCleanup = Task.CompletedTask;
 
     internal static SteamMultiplayerSession Current { get; private set; }
@@ -174,9 +172,9 @@ internal sealed class SteamMultiplayerSession : IDisposable
         ApplyRelaySettings();
 
         MultiplayerReport.Step("certificate", "Getting a network certificate from Steam...");
-        await LoadValveAuthoritiesAsync(cancellationToken);
+        await SteamP2PSetup.LoadValveAuthoritiesAsync(Native, cancellationToken);
         SetGameContext(true);
-        var certificate = await RequestCertificateAsync(cancellationToken);
+        var certificate = await SteamP2PSetup.RequestCertificateAsync(Client, Native, () => Alive ? null : _lostReason ?? "The Steam session ended.", cancellationToken);
         Native.InstallCertificate(certificate.Certificate, certificate.CAKeyID, certificate.CASignature);
         if (!Alive)
             throw new MultiplayerException("sign-in", _lostReason ?? "The Steam session ended.");
@@ -541,53 +539,6 @@ internal sealed class SteamMultiplayerSession : IDisposable
         PatchHelper.Log("[SteamMP] " + reason);
     }
 
-    // Steam publishes which certificate authorities sign networking certificates; the native
-    // library refuses certificates from anyone else.
-    private async Task LoadValveAuthoritiesAsync(CancellationToken cancellationToken)
-    {
-        using var http = AndroidJavaHttpMessageHandler.CreateClient(HttpClientPurpose.WebAPI);
-        var text = await http.GetStringAsync(NetworkConfigUrl, cancellationToken);
-        using var json = JsonDocument.Parse(text);
-        var root = json.RootElement;
-        if (!root.TryGetProperty("success", out var ok) || !ok.GetBoolean() || !root.TryGetProperty("certs", out var certs))
-            throw new MultiplayerException("certificate", "Steam's network settings could not be loaded. Try again.");
-        foreach (var cert in certs.EnumerateArray())
-            Native.AddAuthority(cert.GetString());
-        if (root.TryGetProperty("revoked_keys", out var revoked))
-            foreach (var key in revoked.EnumerateArray())
-                Native.RevokeAuthority(key.ValueKind == JsonValueKind.String ? ulong.Parse(key.GetString()) : key.GetUInt64());
-    }
-
-    // Steam's own job timer defaults to 10 s; waiting longer outside it changes nothing, so the
-    // job itself gets 30 s, with one retry.
-    private async Task<SteamNetworking.NetworkingCertificateCallback> RequestCertificateAsync(CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!Alive)
-                throw new MultiplayerException("certificate", _lostReason ?? "The Steam session ended.");
-            try
-            {
-                var job = Client.GetHandler<SteamNetworking>().RequestNetworkingCertificate(SteamFriendLobbies.AppId, Native.PublicKey());
-                job.Timeout = CertificateJobTimeout;
-                var reply = await job.ToTask().WaitAsync(CertificateJobTimeout + TimeSpan.FromSeconds(5), cancellationToken);
-                if (reply.Certificate is not { Length: > 0 } || reply.CASignature is not { Length: 64 } || reply.CAKeyID == 0)
-                    throw new MultiplayerException("certificate", "Steam sent an empty or invalid network certificate.");
-                return reply;
-            }
-            catch (Exception e) when ((e is TaskCanceledException or TimeoutException) && !cancellationToken.IsCancellationRequested && attempt < 2)
-            {
-                MultiplayerReport.Note("certificate request timed out; retrying");
-                await Task.Delay(400, cancellationToken);
-            }
-            catch (Exception e) when ((e is TaskCanceledException or TimeoutException) && !cancellationToken.IsCancellationRequested)
-            {
-                throw new MultiplayerException("certificate", "Steam did not answer the network certificate request. Try again.", e);
-            }
-        }
-    }
-
     private async Task WaitForConnectionAsync(CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + ConnectTimeout;
@@ -670,13 +621,9 @@ internal sealed class SteamMultiplayerSession : IDisposable
         return steamId == Self ? friends.GetPersonaName() : friends.GetFriendPersonaName(new SteamID(steamId));
     }
 
-    // Tells Steam this account is "in" StS2, which the certificate request expects.
     private void SetGameContext(bool playing)
     {
-        var message = new ClientMsgProtobuf<CMsgClientGamesPlayed>(EMsg.ClientGamesPlayed);
-        if (playing)
-            message.Body.games_played.Add(new CMsgClientGamesPlayed.GamePlayed { game_id = SteamFriendLobbies.AppId });
-        Client.Send(message);
+        SteamP2PSetup.SetGameContext(Client, playing);
         _gameContextSet = playing;
     }
 

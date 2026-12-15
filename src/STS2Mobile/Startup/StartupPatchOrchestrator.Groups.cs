@@ -69,6 +69,7 @@ internal static partial class StartupPatchOrchestrator
             {
                 new("LAN multiplayer", LanMultiplayerPatcher.Apply),
                 new("Steam multiplayer", SteamMultiplayerPatches.Apply),
+                new("Steam hosting", SteamHostingPatches.Apply),
             }
         );
 }

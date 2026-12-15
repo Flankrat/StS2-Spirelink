@@ -1840,6 +1840,17 @@ public class GodotApp extends GodotActivity {
         }
     }
 
+    // Same service while this phone hosts a Steam game (C#: SetMultiplayerHostKeepAlive).
+    public boolean startMultiplayerHostKeepAlive() {
+        try {
+            MultiplayerBackgroundSetup.offerOnce(this);
+            return MultiplayerKeepAliveService.startHosting(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "Multiplayer host keep-alive start failed", t);
+            return false;
+        }
+    }
+
     public void stopMultiplayerKeepAlive() {
         try {
             MultiplayerKeepAliveService.stop(this);

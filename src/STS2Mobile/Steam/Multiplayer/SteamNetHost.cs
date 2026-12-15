@@ -53,7 +53,7 @@ internal sealed class SteamNetHost : NetHost
             MultiplayerReport.Step("library", "Loading the networking library...");
             SteamMultiplayerLibrary.Prepare();
             _session = new SteamHostSession(account, token);
-            await _session.OpenAsync(maxPlayers, CancellationToken.None);
+            await _session.OpenAsync(maxPlayers, MultiplayerKeepAliveSetting.Enabled, CancellationToken.None);
             await GameThread.Switch();
             _connected = true;
             PatchHelper.Log($"[SteamHost] Hosting lobby {_session.LobbyId}; waiting for friends");
@@ -73,10 +73,18 @@ internal sealed class SteamNetHost : NetHost
     {
         if (!IsConnected)
             return;
+        // End game was tapped on the notification: end as the game's own quit, back to the menu.
+        if (_session.LeftFromNotification)
+        {
+            PatchHelper.Log("[SteamHost] Ending the game: End game was tapped on the notification");
+            Stop(new NetErrorInfo(NetError.Quit, true));
+            return;
+        }
         try
         {
             _session.Pump();
-            while (_session.Native.HostPollEvent() is { } e)
+            // Next* read what arrived while the game was away first, then the transport.
+            while (_session.NextEvent() is { } e)
             {
                 if (e.State == NativeGns.StateConnected && _peers.Add(e.Peer))
                 {
@@ -94,7 +102,7 @@ internal sealed class SteamNetHost : NetHost
                 }
             }
             // A bounded batch keeps the frame short; each datagram is passed on whole.
-            for (var i = 0; i < 256 && IsConnected && _session.Native.HostReceive() is { } packet; i++)
+            for (var i = 0; i < 256 && IsConnected && _session.NextPacket() is { } packet; i++)
             {
                 if (!_peers.Contains(packet.Peer))
                     continue;

@@ -19,7 +19,7 @@ namespace STS2Mobile.Steam.Multiplayer;
 // friends-only so friends can see and join it. Friends then connect to this phone the way they
 // connect to any Steam host; their offers and candidates arrive as Steam messages
 // (SteamHostSignaling), and only lobby members get through to the native listener.
-internal sealed class SteamHostSession : IDisposable
+internal sealed partial class SteamHostSession : IDisposable
 {
     private static readonly TimeSpan LobbyTimeout = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan PendingSignalLifetime = TimeSpan.FromSeconds(5);
@@ -63,7 +63,8 @@ internal sealed class SteamHostSession : IDisposable
     }
 
     // players: total players including this phone (the game asks for 4).
-    internal async Task OpenAsync(int players, CancellationToken cancellationToken)
+    // keepAliveService: MultiplayerKeepAliveSetting.Enabled, read by the caller on the game thread.
+    internal async Task OpenAsync(int players, bool keepAliveService, CancellationToken cancellationToken)
     {
         _capacity = Math.Clamp(players, 2, 4);
         MultiplayerReport.Step("sign-in", "Signing in to Steam...");
@@ -116,6 +117,7 @@ internal sealed class SteamHostSession : IDisposable
         Current = this;
         MultiplayerReport.Note($"hosting; lobby={LobbyId}; owner={Self}; slots={_capacity}");
         _ = ReportPresenceAsync();
+        StartBackgroundKeepAlive(keepAliveService);
     }
 
     // Private at first, so nobody can join before the listener is ready (SetClosedAsync opens it).
@@ -241,10 +243,13 @@ internal sealed class SteamHostSession : IDisposable
 
     internal void MarkAccepted(ulong peer, bool accepted)
     {
-        if (accepted)
-            _accepted.Add(peer);
-        else
-            _accepted.Remove(peer);
+        lock (_pumpLock) // the background pump reads _accepted too
+        {
+            if (accepted)
+                _accepted.Add(peer);
+            else
+                _accepted.Remove(peer);
+        }
     }
 
     internal string PlayerName(ulong steamId)
@@ -253,11 +258,27 @@ internal sealed class SteamHostSession : IDisposable
         return steamId == Self ? friends.GetPersonaName() : friends.GetFriendPersonaName(new SteamID(steamId));
     }
 
-    // Moves signals both ways and lets the transport work. Called every frame by the game.
+    // Moves signals both ways and lets the transport work. Called every frame by the game, and
+    // by the background pump while the game is away (SteamHostSession.KeepAlive.cs).
     internal void Pump()
     {
-        if (!Alive)
-            throw new IOException(_lostReason ?? "The Steam session ended.");
+        if (_away)
+        {
+            Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
+            ReturnFromAway();
+        }
+        lock (_pumpLock)
+        {
+            if (!Alive)
+                throw new IOException(_lostReason ?? "The Steam session ended.");
+            Volatile.Write(ref _lastPumpTicks, Environment.TickCount64);
+            PumpCore();
+        }
+    }
+
+    // Caller holds _pumpLock.
+    private void PumpCore()
+    {
         var now = DateTimeOffset.UtcNow;
         for (var i = 0; i < 256 && _pending.Count < 256 && _signaling.TryReceive(out var incoming); i++)
             _pending.Add((incoming.Peer, incoming.Bytes, now + PendingSignalLifetime));
@@ -356,7 +377,10 @@ internal sealed class SteamHostSession : IDisposable
     {
         if (Interlocked.Exchange(ref _disposeStarted, 1) != 0)
             return;
-        _disposed = true;
+        // Under the pump lock: a background pump already running finishes first.
+        lock (_pumpLock)
+            _disposed = true;
+        StopBackgroundKeepAlive();
         if (ReferenceEquals(Current, this))
             Current = null;
         // Never block the game thread on Steam: the goodbye runs in the background.

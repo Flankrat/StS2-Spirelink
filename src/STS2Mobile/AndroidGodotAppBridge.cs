@@ -43,6 +43,15 @@ internal static class AndroidGodotAppBridge
             CallVoid("stopMultiplayerKeepAlive");
     }
 
+    // The same service while the phone hosts a Steam game (hosting notification, End game button).
+    internal static void SetMultiplayerHostKeepAlive(bool on)
+    {
+        if (on)
+            CallVoid("startMultiplayerHostKeepAlive");
+        else
+            CallVoid("stopMultiplayerKeepAlive");
+    }
+
     // True once after the player tapped Leave on the keep-alive notification.
     internal static bool ConsumeMultiplayerLeaveRequest()
         => AndroidBridgeDispatcher.Run(

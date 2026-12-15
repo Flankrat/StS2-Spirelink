@@ -56,6 +56,8 @@ public final class MultiplayerKeepAliveService extends Service {
 	private static volatile boolean wanted;
 	private static volatile boolean leaveRequested;
 	private static volatile String friendName = "";
+	// True while this phone is the host rather than a joined player (texts differ).
+	private static volatile boolean hosting;
 
 	private PowerManager.WakeLock wakeLock;
 	private WifiManager.WifiLock wifiLock;
@@ -65,8 +67,18 @@ public final class MultiplayerKeepAliveService extends Service {
 		return running;
 	}
 
+	/** Starts the service while this phone hosts (notification says so; End game instead of Leave). */
+	static boolean startHosting(Context context) {
+		return start(context, "", true);
+	}
+
 	/** Starts the service (or updates the friend's name). Returns false when Android refused. */
 	static boolean start(Context context, String friend) {
+		return start(context, friend, false);
+	}
+
+	private static boolean start(Context context, String friend, boolean host) {
+		hosting = host;
 		friendName = friend == null ? "" : friend;
 		leaveRequested = false;
 		wanted = true;
@@ -108,7 +120,7 @@ public final class MultiplayerKeepAliveService extends Service {
 
 	/** Audible alert: the friend did something while the player was away. Shown once per absence. */
 	static void notifyFriendActivity(Context context) {
-		String where = friendName.isEmpty() ? "your friend's game" : friendName + "'s game";
+		String where = hosting ? "your game" : friendName.isEmpty() ? "your friend's game" : friendName + "'s game";
 		postAlert(context, "New activity in " + where, "Open Spirelink to catch up.");
 	}
 
@@ -116,7 +128,7 @@ public final class MultiplayerKeepAliveService extends Service {
 	static void notifyLost(Context context, String reason) {
 		stop(context);
 		String who = friendName.isEmpty() ? "your friend's" : friendName + "'s";
-		postAlert(context, "Disconnected from " + who + " game",
+		postAlert(context, hosting ? "Your Steam game ended" : "Disconnected from " + who + " game",
 			reason == null || reason.isEmpty() ? "Open Spirelink to see what happened." : reason);
 	}
 
@@ -329,8 +341,10 @@ public final class MultiplayerKeepAliveService extends Service {
 			? new Notification.Builder(context, CHANNEL_ID)
 			: new Notification.Builder(context);
 		builder.setSmallIcon(android.R.drawable.stat_notify_sync)
-			.setContentTitle(friend == null || friend.isEmpty() ? "Connected to a Steam game" : "In " + friend + "'s game")
-			.setContentText("Stays connected while the app is in the background")
+			.setContentTitle(hosting ? "Hosting a Steam game"
+				: friend == null || friend.isEmpty() ? "Connected to a Steam game" : "In " + friend + "'s game")
+			.setContentText(hosting ? "Friends stay connected while the app is in the background"
+				: "Stays connected while the app is in the background")
 			.setOngoing(true)
 			.setOnlyAlertOnce(true);
 		PendingIntent open = openGameIntent(context);
@@ -341,7 +355,7 @@ public final class MultiplayerKeepAliveService extends Service {
 		Intent leave = new Intent(context, MultiplayerKeepAliveService.class).setAction(ACTION_LEAVE);
 		PendingIntent leaveIntent = PendingIntent.getService(
 			context, 2, leave, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-		builder.addAction(new Notification.Action.Builder(null, "Leave game", leaveIntent).build());
+		builder.addAction(new Notification.Action.Builder(null, hosting ? "End game" : "Leave game", leaveIntent).build());
 		return builder.build();
 	}
 }

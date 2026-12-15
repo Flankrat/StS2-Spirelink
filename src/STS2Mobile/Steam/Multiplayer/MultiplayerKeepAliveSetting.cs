@@ -42,6 +42,7 @@ internal static class MultiplayerKeepAliveSetting
         }
         // Applies to a session already running, too.
         SteamMultiplayerSession.Current?.SetKeepAliveService(on);
+        SteamHostSession.Current?.SetKeepAliveService(on);
     }
 
     private static void Load()
